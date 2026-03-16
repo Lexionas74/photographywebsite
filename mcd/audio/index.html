@@ -15,6 +15,22 @@
     html, body {
       min-height: 100%;
     }
+    #metadataDropdown .metadata-content {
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      margin-top: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+      transition: max-height 0.5s ease, opacity 0.45s ease, transform 0.5s ease, margin-top 0.5s ease;
+    }
+    #metadataDropdown.open .metadata-content {
+      max-height: 520px;
+      opacity: 1;
+      margin-top: 0.75rem;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
   </style>
 </head>
 <body class="bg-gradient-to-r from-gray-900 via-black to-blue-900 text-white min-h-screen flex flex-col">
@@ -25,22 +41,43 @@
   </header>
 
   <main class="flex-1 px-5 pb-10">
-    <section class="max-w-4xl mx-auto mt-8 bg-gray-800/80 border border-gray-700 rounded-2xl p-6 shadow-xl">
-      <h1 class="text-3xl font-bold mb-2">Audio Interview</h1>
-      <p class="text-gray-300 mb-6">Listen to my assignment.</p>
+    <section class="max-w-7xl mx-auto mt-8">
+      <div class="relative max-w-7xl mx-auto">
+        <div id="audioBox" class="bg-gray-800/80 border border-gray-700 rounded-2xl p-6 shadow-xl max-w-5xl mx-auto">
+          <h1 class="text-3xl font-bold mb-2">Audio Interview</h1>
+          <p class="text-gray-300 mb-4">Listen to my assignment.</p>
+          <p id="interviewTitle" class="text-2xl font-bold mb-1">Interview title</p>
+          <p id="interviewMeta" class="text-gray-400 mb-4">Interview details</p>
 
-      <div class="bg-gray-900/80 border border-gray-700 rounded-xl p-5">
-        <p id="interviewTitle" class="text-2xl font-bold mb-1">Interview title</p>
-        <p id="interviewMeta" class="text-gray-400 mb-4">Interview details</p>
+          <audio id="interviewPlayer" controls preload="metadata" class="w-full mb-4"></audio>
 
-        <audio id="interviewPlayer" controls preload="metadata" class="w-full mb-4"></audio>
+          <a id="downloadLink" href="#" class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition-all duration-300">Download Audio</a>
 
-        <a id="downloadLink" href="#" class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition-all duration-300">Download Audio</a>
+          <p id="emptyState" class="hidden text-yellow-300 mt-4">
+            No audio URL is set yet. Add your interview URL in the script at the bottom of this page.
+          </p>
+        </div>
+
+        <aside id="metadataPanel" class="bg-gray-800/70 border border-gray-700 rounded-xl p-3 w-full mt-4 lg:mt-0 lg:w-[180px] lg:fixed lg:right-5 lg:z-20">
+          <div class="group" id="metadataDropdown">
+            <button id="metadataToggle" type="button" aria-expanded="false" class="cursor-pointer select-none w-full flex items-center justify-between font-semibold text-white rounded-lg px-2 py-1 transition-colors duration-200">
+              Audio Metadata
+              <span id="metadataArrow" class="text-blue-300 transition-transform duration-300">▼</span>
+            </button>
+
+            <div class="metadata-content text-sm text-gray-300 space-y-2">
+              <p><span class="text-gray-400">Format:</span> <span id="metaFormat">-</span></p>
+              <p><span class="text-gray-400">Duration:</span> <span id="metaDuration">-</span></p>
+              <p><span class="text-gray-400">Date Recorded:</span> <span id="metaDate">-</span></p>
+              <p><span class="text-gray-400">Microphone:</span> <span id="metaMic">-</span></p>
+              <p><span class="text-gray-400">Location:</span> <span id="metaLocation">-</span></p>
+              <p><span class="text-gray-400">Interviewer:</span> <span id="metaInterviewer">-</span></p>
+              <p><span class="text-gray-400">Interviewee:</span> <span id="metaInterviewee">-</span></p>
+              <p><span class="text-gray-400">Notes:</span> <span id="metaNotes">-</span></p>
+            </div>
+          </div>
+        </aside>
       </div>
-
-      <p id="emptyState" class="hidden text-yellow-300 mt-4">
-        No audio URL is set yet. Add your interview URL in the script at the bottom of this page.
-      </p>
     </section>
   </main>
 
@@ -53,7 +90,17 @@
     const INTERVIEW = {
       title: "Landscape Architect Interview.",
       meta: "Landscape Architect. · 2m 30s",
-      url: ""
+      url: "",
+      metadata: {
+        format: "MP3",
+        duration: "2m 30s",
+        dateRecorded: "Placeholder",
+        microphone: "Placeholder",
+        location: "Placeholder",
+        interviewer: "Placeholder",
+        interviewee: "Placeholder",
+        notes: "Placeholder"
+      }
     };
 
     const interviewTitle = document.getElementById("interviewTitle");
@@ -61,9 +108,30 @@
     const interviewPlayer = document.getElementById("interviewPlayer");
     const downloadLink = document.getElementById("downloadLink");
     const emptyState = document.getElementById("emptyState");
+    const metaFormat = document.getElementById("metaFormat");
+    const metaDuration = document.getElementById("metaDuration");
+    const metaDate = document.getElementById("metaDate");
+    const metaMic = document.getElementById("metaMic");
+    const metaLocation = document.getElementById("metaLocation");
+    const metaInterviewer = document.getElementById("metaInterviewer");
+    const metaInterviewee = document.getElementById("metaInterviewee");
+    const metaNotes = document.getElementById("metaNotes");
+    const audioBox = document.getElementById("audioBox");
+    const metadataPanel = document.getElementById("metadataPanel");
+    const metadataDropdown = document.getElementById("metadataDropdown");
+    const metadataToggle = document.getElementById("metadataToggle");
+    const metadataArrow = document.getElementById("metadataArrow");
 
     interviewTitle.textContent = INTERVIEW.title;
     interviewMeta.textContent = INTERVIEW.meta;
+    metaFormat.textContent = INTERVIEW.metadata?.format || "-";
+    metaDuration.textContent = INTERVIEW.metadata?.duration || "-";
+    metaDate.textContent = INTERVIEW.metadata?.dateRecorded || "-";
+    metaMic.textContent = INTERVIEW.metadata?.microphone || "-";
+    metaLocation.textContent = INTERVIEW.metadata?.location || "-";
+    metaInterviewer.textContent = INTERVIEW.metadata?.interviewer || "-";
+    metaInterviewee.textContent = INTERVIEW.metadata?.interviewee || "-";  
+    metaNotes.textContent = INTERVIEW.metadata?.notes || "-";
 
     if (!INTERVIEW.url) {
       interviewPlayer.classList.add("hidden");
@@ -74,6 +142,25 @@
       downloadLink.href = INTERVIEW.url;
       downloadLink.setAttribute("download", "audio-interview");
     }
+
+    function alignMetadataPanelTop() {
+      if (window.innerWidth < 1024) {
+        metadataPanel.style.top = "";
+        return;
+      }
+      const boxTop = audioBox.getBoundingClientRect().top;
+      metadataPanel.style.top = `${Math.max(boxTop, 16)}px`;
+    }
+
+    alignMetadataPanelTop();
+    window.addEventListener("resize", alignMetadataPanelTop);
+    window.addEventListener("scroll", alignMetadataPanelTop, { passive: true });
+
+    metadataToggle.addEventListener("click", () => {
+      const isOpen = metadataDropdown.classList.toggle("open");
+      metadataToggle.setAttribute("aria-expanded", String(isOpen));
+      metadataArrow.style.transform = isOpen ? "rotate(180deg)" : "rotate(0deg)";
+    });
   </script>
 </body>
 </html>
