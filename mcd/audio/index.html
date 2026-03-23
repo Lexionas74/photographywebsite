@@ -73,7 +73,7 @@
               <p><span class="text-gray-400">Location:</span> <span id="metaLocation">-</span></p>
               <p><span class="text-gray-400">Interviewer:</span> <span id="metaInterviewer">-</span></p>
               <p><span class="text-gray-400">Interviewee:</span> <span id="metaInterviewee">-</span></p>
-              <p><span class="text-gray-400">Notes:</span> <span id="metaNotes">-</span></p>
+
             </div>
           </div>
         </aside>
@@ -86,20 +86,20 @@
   </footer>
 
   <script>
-    // Replace this URL with your uploaded interview URL.
+    // Local project file path for the interview audio.
     const INTERVIEW = {
       title: "Landscape Architect Interview.",
       meta: "Landscape Architect. · 2m 30s",
-      url: "",
+      url: "/mcd/audio/media/interview.mp3",
       metadata: {
         format: "MP3",
         duration: "2m 30s",
-        dateRecorded: "Placeholder",
-        microphone: "Placeholder",
-        location: "Placeholder",
-        interviewer: "Placeholder",
-        interviewee: "Placeholder",
-        notes: "Placeholder"
+        dateRecorded: "15/03-22/03",
+        microphone: "Rode Go II",
+        location: "Various locations around Melbourne",
+        interviewer: "Stuart Clarkson",
+        interviewee: "Sarina Ikin",
+
       }
     };
 
@@ -115,7 +115,6 @@
     const metaLocation = document.getElementById("metaLocation");
     const metaInterviewer = document.getElementById("metaInterviewer");
     const metaInterviewee = document.getElementById("metaInterviewee");
-    const metaNotes = document.getElementById("metaNotes");
     const audioBox = document.getElementById("audioBox");
     const metadataPanel = document.getElementById("metadataPanel");
     const metadataDropdown = document.getElementById("metadataDropdown");
@@ -131,7 +130,7 @@
     metaLocation.textContent = INTERVIEW.metadata?.location || "-";
     metaInterviewer.textContent = INTERVIEW.metadata?.interviewer || "-";
     metaInterviewee.textContent = INTERVIEW.metadata?.interviewee || "-";  
-    metaNotes.textContent = INTERVIEW.metadata?.notes || "-";
+
 
     if (!INTERVIEW.url) {
       interviewPlayer.classList.add("hidden");

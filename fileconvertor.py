@@ -11,7 +11,7 @@ TARGET_SIZE = 1_000_000
 
 os.makedirs(input_folder, exist_ok=True)
 os.makedirs(output_folder, exist_ok=True)
-
+print("converting images...")
 def compress_to_target(img, output_path, target_size=TARGET_SIZE, min_quality=40, max_quality=95):
     low, high = min_quality, max_quality
     best_quality = low
