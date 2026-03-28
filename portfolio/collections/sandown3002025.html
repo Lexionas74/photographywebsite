@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sandown 300 2025 - Stuart Clarkson Photography</title>
+  <title>2025 Sandown 300 - Stuart Clarkson Photography</title>
 
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -64,16 +64,16 @@
 </header>
 
 <!-- Title -->
-<center><p class="text-2xl font-bold">Sandown 300 2025</p></center>
+<center><p class="text-2xl font-bold">2025 Sandown 300</p></center>
 <center><p class="py-5">
   <strong>Gear Used</strong><br>
   Camera: Canon EOS R50 <br>
-  Lens: Canon EF 70-300 f4-5.6 & Canon RF-S 18-45 f4.5-6.3
+  Lens: Canon EF 70-300 f4-5.6 & Canon RF-S 18-45 f4.5-6.3 IS STM
 </p></center>
 
 <!-- Gallery -->
 <main class="flex justify-center items-center min-h-screen">
-  <div id="sandown3002025-gallery"
+    <div id="sandown3002025-gallery"
        class="grid grid-cols-1 md:grid-cols-3 gap-3 p-10 max-w-[1500px]">
   </div>
 </main>
@@ -94,11 +94,11 @@ const SUPABASE_URL = "https://ygnfuztbwsngjihrinlr.supabase.co";
 const SUPABASE_ANON_KEY =
 "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlnbmZ1enRid3NuZ2ppaHJpbmxyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjI5ODUwOTMsImV4cCI6MjA3ODU2MTA5M30.YlKPGDE3hfF9mOIVbUEQQFtN8gwt6L0MOYldH1AOMGw";
 
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 /* Fetch images */
 async function fetchGalleryImages(gallery) {
-  const { data, error } = await supabase
+  const { data, error } = await supabaseClient
     .from("images")
     .select("*")
     .eq("gallery", gallery)
@@ -206,4 +206,7 @@ document.addEventListener("DOMContentLoaded", renderGallery);
         <a href="#" class="transform hover:scale-105 inline-block bg-gray-800 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-full transition-all duration-300">Back To Top</a>
     </section>
 </body>
+    <footer class="bg-gray-800 text-center py-6 mt-10">
+      <p>&copy; 2026 Stuart Clarkson Photography. All rights reserved.</p>
+    </footer>
 </html>

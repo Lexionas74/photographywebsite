@@ -76,7 +76,7 @@
             <label class="block mb-1 font-semibold">Or Create New Gallery</label>
             <input id="galleryInput" type="text"
               class="w-full px-4 py-2 rounded-lg text-black"
-              placeholder="e.g. gtwc2025 (optional)">
+              placeholder="e.g. sandown3002025 (optional)">
           </div>
 
           <div>
@@ -525,9 +525,6 @@
     async function deleteImage(id, storagePath) {
       if (!confirm("Delete this image permanently?")) return;
 
-      const adminPassword = prompt("Enter admin password to delete:");
-      if (!adminPassword) return;
-
       try {
         const res = await fetch(DELETE_FUNCTION_URL, {
           method: "POST",
@@ -538,7 +535,6 @@
           body: JSON.stringify({
             id,
             storagePath,
-            admin_password: adminPassword,
           }),
         });
 
