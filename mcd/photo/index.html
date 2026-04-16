@@ -21,6 +21,17 @@
       object-fit: cover;
       display: block;
     }
+    .storage-photo img {
+      height: 16rem;
+    }
+    .portrait-photo img {
+      object-fit: contain;
+      object-position: center top;
+      background: #020617;
+    }
+    #image-modal #modal-img {
+      object-fit: contain;
+    }
     .photo-card {
       cursor: pointer;
     }
@@ -53,13 +64,29 @@
     }
     #modal-inner {
       border-radius: 0.75rem;
-      overflow: hidden;
+      overflow: visible;
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+    }
+    #modal-inner > div:first-child {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
     }
     #modal-meta {
       opacity: 0;
       transform: translateX(10px);
       transition: opacity 0.45s ease, transform 0.45s ease;
+      flex-shrink: 0;
+      height: fit-content;
     }
+    
     #modal-meta.visible {
       opacity: 1;
       transform: translateX(0);
@@ -77,37 +104,92 @@
   </header>
 
   <main class="flex-1 px-5 pb-10">
-    <section class="max-w-6xl mx-auto mt-8">
-      <h1 class="text-3xl font-bold mb-2 text-center">Photography</h1>
-      <p class="text-gray-300 mb-8 text-center">A selection of 4 featured photos.</p>
+    <section class="max-w-6xl mx-auto mt-8 space-y-10">
+      <div>
+        <h1 class="text-3xl font-bold mb-2 text-center">Photography</h1>
+        <p class="text-gray-300 mb-8 text-center">A selection of featured photos for the MCD photography assignment.</p>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card">
-          <img src="../../images/sjcphotography-10.jpg" alt="Placeholder photo 1" loading="lazy">
-        </figure>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card">
+            <img src="./closeup2.jpg" alt="Close-up portrait photo" data-photo-id="closeup2" loading="lazy">
+          </figure>
 
-        <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card">
-          <img src="../../images/sjcphotography-10.jpg" alt="Placeholder photo 2" loading="lazy">
-        </figure>
+          <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card portrait-photo">
+            <img src="./closeup.jpg" alt="Portrait close-up detail photo" data-photo-id="closeup" loading="lazy">
+          </figure>
 
-        <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card">
-          <img src="../../images/sjcphotography-10.jpg" alt="Placeholder photo 3" loading="lazy">
-        </figure>
+          <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card">
+            <img src="./mid%20frame.jpg" alt="Mid frame photo" data-photo-id="midframe" loading="lazy">
+          </figure>
 
-        <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card">
-          <img src="../../images/sjcphotography-10.jpg" alt="Placeholder photo 4" loading="lazy">
-        </figure>
+          <figure class="bg-gray-800 rounded-xl overflow-hidden shadow-lg transform hover:scale-105 hover:shadow-2xl transition-all duration-300 photo-card">
+            <img src="./wide%20shot.jpg" alt="Wide shot photo" data-photo-id="wideshot" loading="lazy">
+          </figure>
+        </div>
+      </div>
+
+      <div class="bg-gray-800/80 border border-gray-700 rounded-2xl p-6 shadow-xl">
+        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between mb-6">
+          <div>
+            <p class="text-blue-300 text-sm uppercase tracking-[0.2em] mb-2">Stored Photos</p>
+            <h2 class="text-2xl font-bold">Local photo library</h2>
+            <p class="text-gray-300 mt-2">All photos stored in the mcd/photo folder are collected here for quick access and preview.</p>
+          </div>
+          <p class="text-sm text-gray-400">5 files stored locally</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+          <figure class="storage-photo bg-gray-900 rounded-xl overflow-hidden border border-gray-700 shadow-lg transform hover:scale-[1.02] hover:border-blue-500/70 transition-all duration-300 photo-card">
+            <img src="./closeup2.jpg" alt="Close-up portrait photo" loading="lazy">
+            <figcaption class="px-4 py-3 text-sm text-gray-300">
+              <p class="font-semibold text-white">closeup2.jpg</p>
+              <p>Stored portrait frame</p>
+            </figcaption>
+          </figure>
+
+          <figure class="storage-photo bg-gray-900 rounded-xl overflow-hidden border border-gray-700 shadow-lg transform hover:scale-[1.02] hover:border-blue-500/70 transition-all duration-300 photo-card">
+            <img src="./close%20up.jpg" alt="Close-up detail photo" loading="lazy">
+            <figcaption class="px-4 py-3 text-sm text-gray-300">
+              <p class="font-semibold text-white">close up.jpg</p>
+              <p>Stored close detail shot</p>
+            </figcaption>
+          </figure>
+
+          <figure class="storage-photo bg-gray-900 rounded-xl overflow-hidden border border-gray-700 shadow-lg transform hover:scale-[1.02] hover:border-blue-500/70 transition-all duration-300 photo-card">
+            <img src="./mid%20frame.jpg" alt="Mid frame photo" loading="lazy">
+            <figcaption class="px-4 py-3 text-sm text-gray-300">
+              <p class="font-semibold text-white">mid frame.jpg</p>
+              <p>Stored mid-shot frame</p>
+            </figcaption>
+          </figure>
+
+          <figure class="storage-photo bg-gray-900 rounded-xl overflow-hidden border border-gray-700 shadow-lg transform hover:scale-[1.02] hover:border-blue-500/70 transition-all duration-300 photo-card">
+            <img src="./wide%20shot.jpg" alt="Wide shot photo" loading="lazy">
+            <figcaption class="px-4 py-3 text-sm text-gray-300">
+              <p class="font-semibold text-white">wide shot.jpg</p>
+              <p>Stored wide scene</p>
+            </figcaption>
+          </figure>
+
+          <figure class="storage-photo bg-gray-900 rounded-xl overflow-hidden border border-gray-700 shadow-lg transform hover:scale-[1.02] hover:border-blue-500/70 transition-all duration-300 photo-card">
+            <img src="./sjcphotography-1-12.jpg" alt="MCD photo file 1" loading="lazy">
+            <figcaption class="px-4 py-3 text-sm text-gray-300">
+              <p class="font-semibold text-white">sjcphotography-1-12.jpg</p>
+              <p>Stored reference image</p>
+            </figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
     <div id="image-modal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-[9999]">
       <button id="close-modal" aria-label="Close" class="absolute top-5 right-6 text-white text-4xl font-bold hover:text-blue-300 z-[10000]">×</button>
-      <div id="modal-inner" class="w-[min(96vw,1320px)] h-[min(88vh,780px)] p-3 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-4 items-center">
-        <div class="h-full w-full flex items-center justify-center lg:justify-start">
-          <img id="modal-img" src="" alt="Fullscreen photo" class="w-full h-full object-cover rounded-xl shadow-2xl">
+      <div id="modal-inner" class="w-[min(96vw,1320px)] h-[min(88vh,780px)] p-3">
+        <div>
+          <img id="modal-img" src="" alt="Fullscreen photo" class="max-w-full max-h-full rounded-xl shadow-2xl">
         </div>
 
-        <aside id="modal-meta" class="bg-gray-800/80 border border-gray-700 rounded-xl p-4 text-sm text-gray-200">
+        <aside id="modal-meta" class="bg-gray-800/80 border border-gray-700 rounded-xl p-4 text-sm text-gray-200 w-72">
           <p id="meta-title" class="text-lg font-bold text-white mb-2">Photo Metadata</p>
           <div class="space-y-2">
             <p><span class="text-gray-400">Title:</span> <span id="meta-name">-</span></p>
@@ -115,7 +197,6 @@
             <p><span class="text-gray-400">Location:</span> <span id="meta-location">Placeholder</span></p>
             <p><span class="text-gray-400">Date:</span> <span id="meta-date">Placeholder</span></p>
             <p><span class="text-gray-400">Camera:</span> <span id="meta-camera">Placeholder</span></p>
-            <p><span class="text-gray-400">Lens:</span> <span id="meta-lens">Placeholder</span></p>
           </div>
         </aside>
       </div>
@@ -132,8 +213,51 @@
       const modalImg = document.getElementById('modal-img');
       const modalMeta = document.getElementById('modal-meta');
       const metaName = document.getElementById('meta-name');
+      const metaCategory = document.getElementById('meta-category');
+      const metaLocation = document.getElementById('meta-location');
+      const metaDate = document.getElementById('meta-date');
+      const metaCamera = document.getElementById('meta-camera');
       const closeBtn = document.getElementById('close-modal');
       const cards = document.querySelectorAll('.photo-card');
+
+      // Photo metadata - update these values for each image
+      const photoMetadata = {
+        closeup2: {
+          title: 'Close-up Portrait',
+          category: 'Photography',
+          location: 'Victory Park',
+          date: '13/04/2026',
+          camera: 'Samsung Galaxy S21 Ultra'
+        },
+        closeup: {
+          title: 'Portrait Close-up Detail',
+          category: 'Photography',
+          location: 'Victory Park',
+          date: '13/04/2026',
+          camera: 'Samsung Galaxy S21 Ultra'
+        },
+        midframe: {
+          title: 'Mid Frame Photo',
+          category: 'Photography',
+          location: 'Victory Park',
+          date: '13/04/2026',
+          camera: 'Samsung Galaxy S21 Ultra'
+        },
+        wideshot: {
+          title: 'Wide Shot Photo',
+          category: 'Photography',
+          location: 'Victory Park',
+          date: '13/04/2026',
+          camera: 'Samsung Galaxy S21 Ultra'
+        },
+        reference: {
+          title: 'Reference Image',
+          category: 'Photography',
+          location: 'Placeholder',
+          date: 'Placeholder',
+          camera: 'Placeholder'
+        }
+      };
 
       let activeImage = null;
 
@@ -143,7 +267,24 @@
         activeImage = img;
         modalImg.src = img.src;
         modalImg.alt = img.alt || 'Fullscreen photo';
-        metaName.textContent = img.alt || 'Untitled photo';
+        
+        // Get metadata for this image using data attribute
+        const photoId = img.dataset.photoId;
+        const meta = photoMetadata[photoId] || {
+          title: img.alt || 'Untitled photo',
+          category: 'Photography',
+          location: 'Placeholder',
+          date: 'Placeholder',
+          camera: 'Placeholder'
+        };
+        
+        // Update metadata display
+        metaName.textContent = meta.title;
+        metaCategory.textContent = meta.category;
+        metaLocation.textContent = meta.location;
+        metaDate.textContent = meta.date;
+        metaCamera.textContent = meta.camera;
+        
         modal.classList.remove('closing');
         modalImg.classList.remove('closing');
         modalMeta.classList.remove('closing');
