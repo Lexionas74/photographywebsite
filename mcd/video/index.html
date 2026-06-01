@@ -72,7 +72,6 @@
               <p><span class="text-gray-400">Frame Rate:</span> <span id="metaFrameRate">-</span></p>
               <p><span class="text-gray-400">Date Recorded:</span> <span id="metaDate">-</span></p>
               <p><span class="text-gray-400">Camera:</span> <span id="metaCamera">-</span></p>
-              <p><span class="text-gray-400">Notes:</span> <span id="metaNotes">-</span></p>
             </div>
           </div>
         </aside>
@@ -92,13 +91,12 @@
       url: './media/featured.mp4',
       poster: '',
       metadata: {
-        format: 'placeholder',
-        duration: 'placeholder',
-        resolution: 'placeholder',
-        frameRate: 'placeholder',
-        dateRecorded: 'placeholder',
-        camera: 'placeholder',
-        notes: 'placeholder'
+        format: 'H.264',
+        duration: '2m 30s',
+        resolution: '1920x1080',
+        frameRate: '25 fps',
+        dateRecorded: '2026-05-18',
+        camera: 'Samsung Galaxy S21 Ultra',
       }
     };
 
@@ -113,7 +111,6 @@
     const metaFrameRate = document.getElementById('metaFrameRate');
     const metaDate = document.getElementById('metaDate');
     const metaCamera = document.getElementById('metaCamera');
-    const metaNotes = document.getElementById('metaNotes');
     const videoBox = document.getElementById('videoBox');
     const metadataPanel = document.getElementById('metadataPanel');
     const metadataDropdown = document.getElementById('metadataDropdown');
@@ -137,7 +134,6 @@
     metaFrameRate.textContent = FEATURED_VIDEO.metadata?.frameRate || '-';
     metaDate.textContent = FEATURED_VIDEO.metadata?.dateRecorded || '-';
     metaCamera.textContent = FEATURED_VIDEO.metadata?.camera || '-';
-    metaNotes.textContent = FEATURED_VIDEO.metadata?.notes || '-';
 
     if (!FEATURED_VIDEO.url) {
       showNoVideoState();
