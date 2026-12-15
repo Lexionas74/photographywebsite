@@ -1,0 +1,14 @@
+name = "scp-photos"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://stuartclarksonphotography.com,https://www.stuartclarksonphotography.com"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "stuart-photography"
+
+# Secrets (set once, never commit them):
+#   npx wrangler secret put ADMIN_PASSWORD
+#   npx wrangler secret put TOKEN_SECRET

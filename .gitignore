@@ -1,1 +1,6 @@
-
+__pycache__/
+*.pyc
+supabase_backup/
+node_modules/
+.wrangler/
+.dev.vars

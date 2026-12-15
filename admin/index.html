@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Admin Panel - Stuart Clarkson Photography</title>
 
-  <!-- Tailwind + Supabase JS -->
+  <!-- Tailwind + photo API -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/photos-api.js"></script>
   <link
     href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap"
     rel="stylesheet"
@@ -170,23 +170,52 @@
 
   <!-- SCRIPT -->
   <script>
+    // Makes text safe to put inside the page.
+    function esc(v) {
+      return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
     /************************************************
      * CONFIG
      ***********************************************/
-    const SUPABASE_URL = "https://ygnfuztbwsngjihrinlr.supabase.co";
-    const SUPABASE_ANON_KEY =
-      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlnbmZ1enRid3NuZ2ppaHJpbmxyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjI5ODUwOTMsImV4cCI6MjA3ODU2MTA5M30.YlKPGDE3hfF9mOIVbUEQQFtN8gwt6L0MOYldH1AOMGw";
+    // Login token from the photo API, kept only for this browser tab.
+    let authToken = sessionStorage.getItem("scp_admin_token") || "";
 
-    const LOGIN_FUNCTION_URL =
-      "https://ygnfuztbwsngjihrinlr.functions.supabase.co/login";
-    const UPLOAD_FUNCTION_URL =
-      "https://ygnfuztbwsngjihrinlr.functions.supabase.co/upload";
-    const DELETE_FUNCTION_URL =
-      "https://ygnfuztbwsngjihrinlr.functions.supabase.co/delete";
-    const supabaseClient = window.supabase.createClient(
-      SUPABASE_URL,
-      SUPABASE_ANON_KEY
-    );
+    async function apiGet(path) {
+      const res = await fetch(`${PHOTOS_API}${path}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function apiPost(path, body) {
+      const isForm = body instanceof FormData;
+      const res = await fetch(`${PHOTOS_API}${path}`, {
+        method: "POST",
+        headers: {
+          ...(isForm ? {} : { "Content-Type": "application/json" }),
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: isForm ? body : JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && path !== "/api/login") {
+        sessionStorage.removeItem("scp_admin_token");
+        authToken = "";
+      }
+      return { res, data };
+    }
+
+    // Shrinks a photo to web size (longest side 2560 px, WebP) before upload.
+    // Drawing it again also drops camera data such as GPS location.
+    async function toWebSize(file, maxSide = 2560, quality = 0.85) {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((r) => canvas.toBlob(r, "image/webp", quality));
+      return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
+    }
 
     const GALLERY_STORAGE_KEY = "scp_admin_last_gallery";
 
@@ -197,19 +226,14 @@
       const dropdown = document.getElementById("galleryDropdown");
       dropdown.innerHTML = `<option>Loading...</option>`;
 
-      const { data, error } = await supabaseClient
-        .from("images")
-        .select("gallery")
-        .order("gallery", { ascending: true });
-
-      if (error) {
+      let unique;
+      try {
+        unique = await apiGet("/api/galleries");
+      } catch (error) {
         console.error("Error loading galleries:", error);
         dropdown.innerHTML = `<option value="">Error loading galleries</option>`;
         return;
       }
-
-      // Unique gallery names
-      const unique = [...new Set(data.map(x => x.gallery).filter(Boolean))];
 
       if (unique.length === 0) {
         dropdown.innerHTML = `<option value="">No galleries yet</option>`;
@@ -219,7 +243,7 @@
       dropdown.innerHTML = `<option value="">-- Select gallery --</option>`;
 
       unique.forEach(g => {
-        dropdown.innerHTML += `<option value="${g}">${g}</option>`;
+        dropdown.innerHTML += `<option value="${esc(g)}">${esc(g)}</option>`;
       });
 
       dropdown.innerHTML += `<option value="__new__">➕ Create New Gallery</option>`;
@@ -263,25 +287,18 @@
       }
 
       try {
-        const res = await fetch(LOGIN_FUNCTION_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`, // required by platform
-          },
-          body: JSON.stringify({ password: pass }),
-        });
+        const { data } = await apiPost("/api/login", { password: pass });
 
-        const data = await res.json();
-        console.log("Login response:", data);
-
-        if (!data || !data.success) {
+        if (!data || !data.success || !data.token) {
           loginError.textContent = data?.error || "Incorrect password.";
           loginError.classList.remove("hidden");
           return;
         }
 
         // Success
+        authToken = data.token;
+        sessionStorage.setItem("scp_admin_token", authToken);
+        passwordInput.value = "";
         loginSection.classList.add("hidden");
         adminPanel.classList.remove("hidden");
         loginError.classList.add("hidden");
@@ -333,19 +350,18 @@
       const formData = new FormData();
       formData.append("gallery", gallery);
       formData.append("title", title);
-      formData.append("image", file);
+      let webFile;
+      try {
+        webFile = await toWebSize(file);
+      } catch (err) {
+        console.error("Resize failed:", err);
+        alert("Couldn't read that image. Try a JPEG or PNG.");
+        return;
+      }
+      formData.append("image", webFile);
 
       try {
-        const res = await fetch(UPLOAD_FUNCTION_URL, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-          },
-          body: formData,
-        });
-
-        const data = await res.json();
-        console.log("Upload response:", data);
+        const { res, data } = await apiPost("/api/upload", formData);
 
         if (!res.ok || !data.success) {
           alert("Upload failed: " + (data.error || "Unknown error"));
@@ -427,13 +443,10 @@
     async function loadDeleteTable() {
       console.log("Loading delete table...");
 
-      const { data: images, error } = await supabaseClient
-        .from("images")
-        .select("*")
-        .order("gallery", { ascending: true })
-        .order("id", { ascending: true }); // secondary sort by ID
-
-      if (error) {
+      let images;
+      try {
+        images = await apiGet("/api/images");
+      } catch (error) {
         console.error("Error loading images:", error);
         return;
       }
@@ -483,23 +496,21 @@
       }
 
       rows.forEach((img) => {
-        const storagePath = img.image_url.split("/object/public/images/")[1];
 
         const tr = document.createElement("tr");
         tr.className = "border-b border-gray-700";
 
         tr.innerHTML = `
-          <td class="p-2">${img.id}</td>
-          <td class="p-2">${img.gallery}</td>
-          <td class="p-2">${img.title || ""}</td>
+          <td class="p-2">${esc(img.id)}</td>
+          <td class="p-2">${esc(img.gallery)}</td>
+          <td class="p-2">${esc(img.title || "")}</td>
           <td class="p-2">
-            <img src="${img.image_url}" class="h-16 w-auto rounded object-cover" />
+            <img src="${esc(img.image_url)}" class="h-16 w-auto rounded object-cover" />
           </td>
           <td class="p-2">
             <button
               class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm"
-              data-id="${img.id}"
-              data-path="${storagePath}"
+              data-id="${esc(img.id)}"
             >
               Delete
             </button>
@@ -513,8 +524,7 @@
       tbody.querySelectorAll("button[data-id]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const id = parseInt(btn.getAttribute("data-id"), 10);
-          const path = btn.getAttribute("data-path");
-          deleteImage(id, path);
+          deleteImage(id);
         });
       });
     }
@@ -522,24 +532,11 @@
     /************************************************
      * DELETE IMAGE
      ***********************************************/
-    async function deleteImage(id, storagePath) {
+    async function deleteImage(id) {
       if (!confirm("Delete this image permanently?")) return;
 
       try {
-        const res = await fetch(DELETE_FUNCTION_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-          },
-          body: JSON.stringify({
-            id,
-            storagePath,
-          }),
-        });
-
-        const data = await res.json();
-        console.log("Delete response:", data);
+        const { res, data } = await apiPost("/api/delete", { id });
 
         if (!res.ok || !data.success) {
           alert("Delete failed: " + (data.error || "Unknown error"));
