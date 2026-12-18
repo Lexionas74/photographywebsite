@@ -3,88 +3,94 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: https://scp-photos.stuart-clarkson-photography.workers.dev; connect-src https://scp-photos.stuart-clarkson-photography.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: https://scp-photos.stuart-clarkson-photography.workers.dev; connect-src https://scp-photos.stuart-clarkson-photography.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <title>Admin | Stuart Clarkson Photography</title>
+  <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/admin.css">
   <script src="/js/photos-api.js" defer></script>
   <script src="/assets/admin.js" defer></script>
 </head>
-<body>
-  <header class="site-header">
+<body class="admin">
+  <header class="admin-bar">
     <a class="wordmark" href="/">Stuart Clarkson</a>
+    <span class="admin-bar-label">Admin</span>
+    <button id="logoutButton" class="btn btn-quiet btn-small" type="button" hidden>Log out</button>
   </header>
 
-  <main class="admin-wrap">
-    <section id="loginSection" class="panel" aria-labelledby="login-title">
-      <h1 id="login-title" class="page-title">Admin</h1>
-      <div class="inline-fields">
-        <div class="field">
-          <label for="passwordInput">Password</label>
-          <input id="passwordInput" class="input" type="password" autocomplete="current-password">
-        </div>
-        <button id="loginButton" class="btn" type="button">Log in</button>
-      </div>
-      <p id="loginError" class="error hidden" role="alert">Incorrect password. Please try again.</p>
+  <main id="main">
+    <!-- Login -->
+    <section id="loginSection" class="login" aria-labelledby="login-title">
+      <form id="loginForm" class="login-card" novalidate>
+        <h1 id="login-title" class="login-title">Admin</h1>
+        <p class="login-note">Upload and remove photos on your site.</p>
+        <label class="field-label" for="passwordInput">Password</label>
+        <input id="passwordInput" class="input" type="password" autocomplete="current-password" required>
+        <p id="loginError" class="form-error" role="alert" hidden></p>
+        <button id="loginButton" class="btn btn-wide" type="submit">Log in</button>
+      </form>
     </section>
 
-    <div id="adminPanel" class="hidden">
-      <section class="panel" aria-labelledby="upload-title">
-        <h2 id="upload-title">Upload a photo</h2>
-        <form id="uploadForm">
+    <div id="adminPanel" class="workspace" hidden>
+      <!-- Upload -->
+      <section class="block" aria-labelledby="upload-title">
+        <div class="block-head">
+          <h2 id="upload-title">Upload photos</h2>
+        </div>
+
+        <div class="gallery-pick">
           <div class="field">
-            <label for="galleryDropdown">Gallery</label>
-            <select id="galleryDropdown" class="select"><option value="">Loading galleries</option></select>
+            <label class="field-label" for="galleryDropdown">Gallery</label>
+            <select id="galleryDropdown" class="input"><option value="">Loading galleries</option></select>
           </div>
-          <div class="field">
-            <label for="galleryInput">New gallery name (only if you picked "New gallery")</label>
-            <input id="galleryInput" class="input" type="text" placeholder="e.g. sandown3002025" pattern="[a-z0-9_\-]{1,64}">
+          <div id="newGalleryField" class="field" hidden>
+            <label class="field-label" for="galleryInput">New gallery name</label>
+            <input id="galleryInput" class="input" type="text" placeholder="e.g. sandown5002025" maxlength="64" autocomplete="off" spellcheck="false">
+            <p class="field-hint">Lowercase letters, numbers, - and _ only. A new gallery needs adding to the Portfolio page before it shows there.</p>
           </div>
-          <div class="field">
-            <label for="titleInput">Title (optional)</label>
-            <input id="titleInput" class="input" type="text" maxlength="200">
-          </div>
-          <div class="field">
-            <label for="fileInput">Photo</label>
-            <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required>
-          </div>
-          <button class="btn" type="submit">Upload photo</button>
-        </form>
-        <div id="previewSection" class="preview hidden">
-          <p>Uploaded.</p>
-          <img id="previewImage" alt="The photo you just uploaded">
-          <p id="imageUrl"></p>
+        </div>
+
+        <label id="dropZone" class="drop" for="fileInput">
+          <input id="fileInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple>
+          <span class="drop-title">Drop photos here, or choose files</span>
+          <span class="drop-note">JPEG, PNG, WebP or AVIF. Each is resized to 2560 px and camera details like location are removed before upload.</span>
+        </label>
+
+        <ul id="queue" class="queue" aria-label="Photos waiting to upload"></ul>
+
+        <div id="queueActions" class="queue-actions" hidden>
+          <button id="uploadButton" class="btn" type="button">Upload</button>
+          <button id="clearQueueButton" class="btn btn-quiet" type="button">Clear list</button>
+          <p id="queueSummary" class="queue-summary" aria-live="polite"></p>
         </div>
       </section>
 
-      <section class="panel" aria-labelledby="delete-title">
-        <h2 id="delete-title">Delete photos</h2>
-        <div class="inline-fields">
-          <div class="field">
-            <label for="deleteGalleryFilter">Gallery</label>
-            <select id="deleteGalleryFilter" class="select"></select>
-          </div>
-          <div class="field">
-            <label for="deleteSortBy">Sort by</label>
-            <select id="deleteSortBy" class="select">
-              <option value="gallery_asc">Gallery, A to Z</option>
-              <option value="gallery_desc">Gallery, Z to A</option>
+      <!-- Library -->
+      <section class="block" aria-labelledby="library-title">
+        <div class="block-head">
+          <h2 id="library-title">Photos <span id="libraryCount" class="count"></span></h2>
+          <div class="library-tools">
+            <label class="visually-hidden" for="searchInput">Search titles</label>
+            <input id="searchInput" class="input input-small" type="search" placeholder="Search titles">
+            <label class="visually-hidden" for="deleteSortBy">Sort</label>
+            <select id="deleteSortBy" class="input input-small">
               <option value="id_desc">Newest first</option>
               <option value="id_asc">Oldest first</option>
+              <option value="order">Gallery order</option>
             </select>
           </div>
         </div>
-        <div class="table-scroll">
-          <table class="admin-table">
-            <thead><tr><th>ID</th><th>Gallery</th><th>Title</th><th>Preview</th><th><span class="visually-hidden">Delete</span></th></tr></thead>
-            <tbody id="deleteTable"></tbody>
-          </table>
-        </div>
+
+        <div id="galleryChips" class="chips" role="group" aria-label="Filter by gallery"></div>
+
+        <ul id="library" class="library" aria-live="polite"></ul>
+        <p id="libraryEmpty" class="library-empty" hidden>No photos match.</p>
       </section>
     </div>
   </main>
 
-  <footer class="site-footer"><p>Admin</p></footer>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 </body>
 </html>
