@@ -1,4 +1,4 @@
-// Admin page: log in, upload photos to the R2 photo API, remove photos.
+// Admin page: log in, upload photos to the R2 photo API, remove photos, make and edit pages.
 // No inline scripts, and page text is only ever set with textContent.
 "use strict";
 
@@ -173,7 +173,7 @@
     loginSection.hidden = true;
     panel.hidden = false;
     logoutButton.hidden = false;
-    loadLibrary();
+    loadLibrary().then(loadPages);
   }
 
   function loginFailed(message) {
@@ -385,6 +385,7 @@
     renderLibrary();
     refreshQueueUi();
     if (okCount) toast(`${plural(okCount, "photo")} added to ${gallery}.`, "good");
+    if (okCount) { checkPagePrompt(gallery); renderPages(); }
     if (failCount) toast(`${plural(failCount, "photo")} didn't upload. Hover "Failed" for the reason, then press Upload to try again.`, "error");
     // Clear finished rows after a moment so the list stays tidy.
     setTimeout(() => {
@@ -487,6 +488,7 @@
         li.remove();
         renderChips();
         fillGalleryDropdown();
+        renderPages();
         libraryEmpty.hidden = library.children.length > 0;
         toast("Photo deleted.", "good");
       } catch (err) {
@@ -507,6 +509,360 @@
   let searchTimer = null;
   searchInput.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderLibrary, 150); });
   sortSelect.addEventListener("change", renderLibrary);
+
+
+  /* ---------- Pages ---------- */
+
+  const BUILT_IN = Object.fromEntries(EVENTS.map((e) => [e.slug, e]));
+  const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+  const pageList = $("pageList");
+  const pageCount = $("pageCount");
+  const pagesNote = $("pagesNote");
+  const newPageButton = $("newPageButton");
+  const editor = $("pageEditor");
+  const f = {
+    title: $("pTitle"), year: $("pYear"), kind: $("pKind"), gear: $("pGear"), blurb: $("pBlurb"),
+    gallery: $("pGallery"), slug: $("pSlug"), listed: $("pListed"), featured: $("pFeatured"),
+  };
+  const coverGrid = $("coverGrid");
+  const coverEmpty = $("coverEmpty");
+  const editorError = $("editorError");
+  const saveButton = $("savePageButton");
+  const removeButton = $("removePageButton");
+  let records = [];          // pages saved on the photo API
+  let pagesReady = false;    // false until the photo server answers /api/pages
+  let editing = null;        // { slug, isNew, builtIn, local }
+  let cover = "";
+  let slugTouched = false;
+
+  function pageUrl(slug) {
+    return BUILT_IN[slug] ? `/portfolio/collections/${slug}.html` : `/portfolio/gallery.html?g=${encodeURIComponent(slug)}`;
+  }
+
+  function keyFromUrl(u) {
+    const base = PHOTOS_API + "/img/";
+    return typeof u === "string" && u.startsWith(base) ? decodeURI(u.slice(base.length)) : "";
+  }
+
+  // Built-in pages with any saved changes laid over them, then pages made here.
+  function allPages() {
+    const rec = Object.fromEntries(records.map((r) => [r.slug, r]));
+    const out = EVENTS.map((e, i) => {
+      const r = rec[e.slug];
+      return {
+        slug: e.slug, builtIn: true, saved: !!r, local: !!e.photos, i,
+        title: r ? r.title : e.title,
+        year: r ? r.year : e.year,
+        kind: r ? r.kind : e.kind,
+        gear: r ? r.gear : e.gear,
+        blurb: r ? r.blurb || "" : "",
+        gallery: e.photos ? "" : (r && r.gallery) || e.r2 || "",
+        cover: r && r.cover ? r.cover : e.cover || "",
+        coverUrl: r && r.cover_url ? r.cover_url : e.cover || "",
+        hidden: r ? !!r.hidden : !!e.unlisted,
+        featured: r ? !!r.featured : !!e.featured,
+        order: r ? r.order || 0 : 0,
+        count: e.photos ? e.photos.length : null,
+      };
+    });
+    records.filter((r) => !BUILT_IN[r.slug]).forEach((r, n) => out.push({
+      slug: r.slug, builtIn: false, saved: true, local: false, i: EVENTS.length + n,
+      title: r.title, year: r.year, kind: r.kind, gear: r.gear, blurb: r.blurb || "",
+      gallery: r.gallery || "", cover: r.cover || "", coverUrl: r.cover_url || "",
+      hidden: !!r.hidden, featured: !!r.featured, order: r.order || 0, count: null,
+    }));
+    return out;
+  }
+
+  function photosIn(gallery) { return images.filter((i) => i.gallery === gallery); }
+
+  async function loadPages() {
+    pageList.replaceChildren(...Array.from({ length: 3 }, () => el("li", { class: "page-skeleton", "aria-hidden": "true" })));
+    try {
+      const res = await fetch(`${PHOTOS_API}/api/pages`, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      records = Array.isArray(data) ? data : [];
+      pagesReady = true;
+      pagesNote.hidden = true;
+    } catch {
+      records = [];
+      pagesReady = false;
+      pagesNote.hidden = false;
+      pagesNote.textContent = "Making and editing pages needs the latest photo server. Once it's updated, you can do it here.";
+    }
+    newPageButton.disabled = !pagesReady;
+    renderPages();
+    checkPagePrompt();
+  }
+
+  function renderPages() {
+    const pages = allPages().sort((a, b) => (b.year || 0) - (a.year || 0) || a.order - b.order || a.i - b.i);
+    pageCount.textContent = `(${pages.length})`;
+    const kinds = [...new Set(pages.map((p) => p.kind).filter(Boolean))].sort();
+    $("kindList").replaceChildren(...kinds.map((k) => el("option", { value: k })));
+    pageList.replaceChildren(...pages.map((p, n) => pageRow(p, n)));
+  }
+
+  function pageRow(p, n) {
+    const count = p.local ? p.count : photosIn(p.gallery).length;
+    const thumb = el("span", { class: "page-thumb" });
+    if (p.coverUrl) {
+      const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+      img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
+      img.src = p.coverUrl;
+      thumb.append(img);
+    }
+    const tags = el("span", { class: "page-tags" },
+      p.hidden ? el("span", { class: "tag", text: "Hidden" }) : null,
+      p.featured && !p.hidden ? el("span", { class: "tag tag-accent", text: "Home page" }) : null,
+      !p.local && !p.gallery ? el("span", { class: "tag tag-warn", text: "No photos" }) : null);
+    const edit = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Edit" });
+    edit.disabled = !pagesReady;
+    edit.addEventListener("click", () => openEditor(p));
+    const li = el("li", { class: "page-row" },
+      thumb,
+      el("div", { class: "page-text" },
+        el("span", { class: "page-name", text: `${p.title}${p.year ? " " + p.year : ""}` }),
+        el("span", { class: "page-meta", text: [p.kind, plural(count || 0, "photo")].filter(Boolean).join(", ") }),
+        tags),
+      el("div", { class: "page-actions" },
+        el("a", { class: "btn btn-quiet btn-small", href: pageUrl(p.slug), target: "_blank", rel: "noopener", text: "View" }),
+        edit));
+    li.style.setProperty("--n", String(Math.min(n, 20)));
+    return li;
+  }
+
+  function slugify(t) {
+    return t.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  }
+
+  function suggestSlug() {
+    if (!editing || !editing.isNew || slugTouched) return;
+    const base = slugify([f.title.value, f.year.value].filter(Boolean).join(" "));
+    f.slug.value = base;
+    showSlugHint();
+  }
+
+  function slugTaken(slug) { return allPages().some((p) => p.slug === slug); }
+
+  function showSlugHint() {
+    const hint = $("pSlugHint");
+    const slug = f.slug.value;
+    if (!slug) { hint.textContent = "Fills in from the title."; return; }
+    if (editing && editing.isNew && slugTaken(slug)) { hint.textContent = "Another page already uses this address."; return; }
+    hint.textContent = `${location.host}${pageUrl(slug)}`;
+  }
+
+  function fillGallerySelect(selected) {
+    const names = galleryNames();
+    f.gallery.replaceChildren(
+      el("option", { value: "", text: names.length ? "Choose a gallery" : "No galleries yet" }),
+      ...names.map((g) => el("option", { value: g, text: `${g} (${photosIn(g).length})` })));
+    if (selected && !names.includes(selected)) f.gallery.append(el("option", { value: selected, text: `${selected} (0)` }));
+    f.gallery.value = selected || "";
+  }
+
+  // Cover choices: the gallery's photos, or the site's own photos for older built-in pages.
+  function coverChoices(p) {
+    if (editing && editing.local) {
+      const e = BUILT_IN[editing.slug];
+      const list = e.photos.map((ph) => ({ value: `/photos/${e.slug}/${ph.n}-960.webp`, src: `/photos/${e.slug}/${ph.n}-960.webp` }));
+      if (e.cover && !list.some((c) => c.value === e.cover)) list.unshift({ value: e.cover, src: e.cover });
+      return list;
+    }
+    const list = photosIn(f.gallery.value).map((i) => ({ value: i.key || keyFromUrl(i.image_url), src: i.image_url })).filter((c) => c.value);
+    const current = p && p.cover;
+    if (current && current.startsWith("/photos/") && !list.some((c) => c.value === current)) list.unshift({ value: current, src: current });
+    return list;
+  }
+
+  function renderCovers(p) {
+    const list = coverChoices(p);
+    if (cover && cover.startsWith(PHOTOS_API)) cover = keyFromUrl(cover);
+    if (!list.some((c) => c.value === cover)) cover = list.length ? list[0].value : "";
+    coverEmpty.hidden = list.length > 0;
+    coverGrid.replaceChildren(...list.map((c, n) => {
+      const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+      img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
+      if (c.src.startsWith(PHOTOS_API + "/img/") || c.src.startsWith("/photos/")) img.src = c.src;
+      const b = el("button", { type: "button", class: "cover-option", "aria-pressed": String(c.value === cover), "aria-label": `Use photo ${n + 1} as the cover` }, img);
+      b.addEventListener("click", () => {
+        cover = c.value;
+        coverGrid.querySelectorAll(".cover-option").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      });
+      return el("li", {}, b);
+    }));
+  }
+
+  function openEditor(p, preset = {}) {
+    if (!pagesReady) return;
+    editing = p
+      ? { slug: p.slug, isNew: false, builtIn: p.builtIn, saved: p.saved, local: p.local, order: p.order }
+      : { slug: "", isNew: true, builtIn: false, saved: false, local: false, order: 0 };
+    slugTouched = false;
+    $("editorTitle").textContent = p ? `Edit ${p.title}` : "New page";
+    f.title.value = p ? p.title : preset.title || "";
+    f.year.value = p && p.year ? p.year : preset.year || "";
+    f.kind.value = p ? p.kind || "" : "";
+    f.gear.value = p ? p.gear || "" : "";
+    f.blurb.value = p ? p.blurb || "" : "";
+    f.listed.checked = p ? !p.hidden : true;
+    f.featured.checked = p ? p.featured : false;
+    f.slug.value = p ? p.slug : "";
+    f.slug.readOnly = !!p;
+    fillGallerySelect(p ? p.gallery : preset.gallery || "");
+    f.gallery.disabled = editing.local;
+    f.gallery.hidden = editing.local;
+    $("pGalleryNote").hidden = !editing.local;
+    cover = p ? p.cover : "";
+    renderCovers(p);
+    if (editing.isNew) suggestSlug();
+    showSlugHint();
+    removeButton.hidden = !editing.saved;
+    removeButton.textContent = editing.builtIn ? "Undo my changes" : "Delete page";
+    disarmRemove();
+    editorError.hidden = true;
+    editor.hidden = false;
+    editor.classList.remove("is-opening");
+    void editor.offsetWidth;
+    editor.classList.add("is-opening");
+    editor.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    f.title.focus({ preventScroll: true });
+  }
+
+  function closeEditor() {
+    if (editor.hidden) return;
+    editing = null;
+    leaveEditor();
+  }
+
+  function leaveEditor() {
+    editor.classList.add("is-closing");
+    const done = () => { editor.hidden = true; editor.classList.remove("is-closing", "is-opening"); };
+    editor.addEventListener("animationend", done, { once: true });
+    setTimeout(done, 400);
+  }
+
+  newPageButton.addEventListener("click", () => openEditor(null));
+  $("cancelPageButton").addEventListener("click", closeEditor);
+  f.title.addEventListener("input", suggestSlug);
+  f.year.addEventListener("input", suggestSlug);
+  f.gallery.addEventListener("change", () => { cover = ""; renderCovers(null); });
+  f.slug.addEventListener("input", () => {
+    slugTouched = true;
+    const v = f.slug.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "");
+    if (v !== f.slug.value) f.slug.value = v;
+    showSlugHint();
+  });
+
+  function editorFailed(message) {
+    editorError.textContent = message;
+    editorError.hidden = false;
+  }
+
+  editor.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!editing) return;
+    const title = f.title.value.trim();
+    const slug = f.slug.value.trim();
+    const year = f.year.value.trim();
+    if (!title) { editorFailed("Give the page a title."); f.title.focus(); return; }
+    if (year && !/^\d{4}$/.test(year)) { editorFailed("Year must be a number like 2026."); f.year.focus(); return; }
+    if (!SLUG_RE.test(slug)) { editorFailed("The page address can only use a-z, 0-9, - and _."); f.slug.focus(); return; }
+    if (editing.isNew && slugTaken(slug)) { editorFailed("Another page already uses this address. Change it and try again."); f.slug.focus(); return; }
+    if (!editing.local && !f.gallery.value) { editorFailed("Choose which gallery the photos come from."); f.gallery.focus(); return; }
+    editorError.hidden = true;
+    saveButton.classList.add("is-busy");
+    saveButton.disabled = true;
+    try {
+      const { res, data } = await postJSON("/api/pages/save", {
+        create: editing.isNew,
+        slug, title,
+        year: year ? Number(year) : null,
+        kind: f.kind.value.trim(),
+        gear: f.gear.value.trim(),
+        blurb: f.blurb.value.trim(),
+        gallery: editing.local ? "" : f.gallery.value,
+        cover,
+        hidden: !f.listed.checked,
+        featured: f.featured.checked,
+        order: editing.order || 0,
+      });
+      if (!res.ok || !data.success) throw new Error(data.error || "Couldn't save the page.");
+      records = records.filter((r) => r.slug !== data.page.slug).concat(data.page);
+      const wasNew = editing.isNew;
+      editing = null;
+      leaveEditor();
+      renderPages();
+      checkPagePrompt();
+      toast(wasNew ? `Page made. It's on the site within a minute.` : "Page saved. Changes show on the site within a minute.", "good");
+      const row = [...pageList.children].find((li) => li.querySelector(".page-name").textContent.startsWith(title));
+      if (row) row.classList.add("is-new");
+    } catch (err) {
+      if (token) editorFailed(err.message);
+    } finally {
+      saveButton.classList.remove("is-busy");
+      saveButton.disabled = false;
+    }
+  });
+
+  let removeTimer = null;
+  function disarmRemove() {
+    clearTimeout(removeTimer);
+    removeButton.classList.remove("is-armed");
+    if (editing) removeButton.textContent = editing.builtIn ? "Undo my changes" : "Delete page";
+  }
+  removeButton.addEventListener("click", async () => {
+    if (!editing) return;
+    if (!removeButton.classList.contains("is-armed")) {
+      removeButton.classList.add("is-armed");
+      removeButton.textContent = editing.builtIn ? "Tap again to undo" : "Tap again to delete";
+      removeTimer = setTimeout(disarmRemove, 3500);
+      return;
+    }
+    clearTimeout(removeTimer);
+    removeButton.classList.add("is-busy");
+    try {
+      const slug = editing.slug;
+      const builtIn = editing.builtIn;
+      const { res, data } = await postJSON("/api/pages/delete", { slug });
+      if (!res.ok || !data.success) throw new Error(data.error || "Couldn't remove the page.");
+      records = records.filter((r) => r.slug !== slug);
+      editing = null;
+      leaveEditor();
+      renderPages();
+      checkPagePrompt();
+      toast(builtIn ? "Changes undone. The page is back to how it was." : "Page deleted. Its photos are still in the gallery.", "good");
+    } catch (err) {
+      if (token) editorFailed(err.message);
+      disarmRemove();
+    } finally {
+      removeButton.classList.remove("is-busy");
+    }
+  });
+
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !editor.hidden) closeEditor(); });
+
+  // After uploading to a gallery that has no page yet, offer to make one.
+  const pagePrompt = $("pagePrompt");
+  let promptGallery = "";
+  function checkPagePrompt(gallery = promptGallery) {
+    promptGallery = gallery;
+    const hasPage = allPages().some((p) => p.gallery === gallery);
+    pagePrompt.hidden = !pagesReady || !gallery || hasPage || photosIn(gallery).length === 0;
+    if (!pagePrompt.hidden) $("pagePromptText").textContent = `${gallery} doesn't have a page yet, so its photos aren't on the site.`;
+  }
+  $("pagePromptButton").addEventListener("click", () => {
+    const m = promptGallery.match(/^(.*?)[-_]?((?:19|20)\d\d)$/);
+    const words = (m ? m[1] : promptGallery).replace(/[-_]+/g, " ").trim();
+    openEditor(null, {
+      gallery: promptGallery,
+      title: words.replace(/\b\w/g, (c) => c.toUpperCase()),
+      year: m ? m[2] : "",
+    });
+  });
 
   /* ---------- Start ---------- */
 

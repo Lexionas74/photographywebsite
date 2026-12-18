@@ -1,10 +1,12 @@
 // Every event on the site. Photos either live in this repo (photos: [...])
 // or come from the photo API in Cloudflare R2 (r2: gallery name).
-// To add an event: add an entry here and a page in portfolio/collections/.
+// New pages are made in the admin page and stored on the photo API; they and any
+// changes to these pages are merged in by site.js. "featured" pages show on the home page.
 const PHOTOS_API = "https://scp-photos.stuart-clarkson-photography.workers.dev";
 const EVENTS = [
  {
   "slug": "gtwc2025",
+  "featured": true,
   "title": "GT World Challenge, Rounds 7 and 8",
   "year": 2025,
   "kind": "Motorsport",
@@ -14,6 +16,7 @@ const EVENTS = [
  },
  {
   "slug": "sandown3002025",
+  "featured": true,
   "title": "Sandown 300",
   "year": 2025,
   "kind": "Motorsport",
@@ -23,6 +26,7 @@ const EVENTS = [
  },
  {
   "slug": "ausgp2025",
+  "featured": true,
   "title": "Formula 1 Australian Grand Prix",
   "year": 2025,
   "kind": "Motorsport",

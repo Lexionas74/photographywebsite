@@ -14,11 +14,16 @@
 // Admin:   POST /api/login   {password}  -> {success, token}
 //          POST /api/upload  (Bearer token, multipart: gallery, title, image[, sort_order])
 //          POST /api/delete  (Bearer token, json: {id})
+// Pages:   GET  /api/pages                    list of gallery pages (public)
+//          POST /api/pages/save    (Bearer token, json: page fields, see cleanPage)
+//          POST /api/pages/delete  (Bearer token, json: {slug})
 // Security: tokens are HMAC-signed and expire after 12 h; admin calls only from ALLOWED_ORIGINS;
 // 10 wrong passwords from one address locks it out for 15 min; uploads must really be images;
 // photos are served with nosniff and a CSP that blocks scripts; _index/ is never served.
 
 const INDEX_KEY = "_index/images.json";
+const PAGES_KEY = "_index/pages.json";
+const MAX_PAGES = 500;
 const TOKEN_HOURS = 12;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const ALLOWED_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
@@ -40,6 +45,9 @@ export default {
       if (request.method === "POST" && url.pathname === "/api/login") return login(request, env, cors);
       if (request.method === "POST" && url.pathname === "/api/upload") return withAuth(request, env, cors, upload);
       if (request.method === "POST" && url.pathname === "/api/delete") return withAuth(request, env, cors, remove);
+      if (request.method === "GET" && url.pathname === "/api/pages") return listPages(url, env, cors);
+      if (request.method === "POST" && url.pathname === "/api/pages/save") return withAuth(request, env, cors, savePage);
+      if (request.method === "POST" && url.pathname === "/api/pages/delete") return withAuth(request, env, cors, deletePage);
       return json({ success: false, error: "Not found" }, 404, cors);
     } catch (err) {
       console.error(err);
@@ -82,6 +90,19 @@ async function listGalleries(env, cors) {
   const images = await readIndex(env);
   const galleries = [...new Set(images.map((i) => i.gallery))].sort();
   return json(galleries, 200, { ...cors, "access-control-allow-origin": "*", "cache-control": "public, max-age=60" });
+}
+
+async function listPages(url, env, cors) {
+  const pages = await readPages(env);
+  const base = `${url.origin}/img/`;
+  const out = pages.map((p) => ({ ...p, cover_url: coverUrl(p.cover, base) }));
+  return json(out, 200, { ...cors, "access-control-allow-origin": "*", "cache-control": "public, max-age=30" });
+}
+
+// A cover is either a photo in R2 ("gallery/123.webp") or a picture in the site itself ("/photos/...").
+function coverUrl(cover, base) {
+  if (!cover) return "";
+  return cover.startsWith("/") ? cover : base + encodeURI(cover);
 }
 
 /* ---------- admin ---------- */
@@ -162,6 +183,86 @@ async function remove(request, env, cors) {
   await env.PHOTOS.delete(entry.key);
   await writeIndex(env, images.filter((i) => i.id !== id));
   return json({ success: true }, 200, cors);
+}
+
+// Pages: one record per gallery page. A record with the same slug as a page built into the
+// site changes that page; any other slug makes a new page. Only plain text is stored, and the
+// site only ever shows it with textContent, so nothing here can add markup or scripts.
+const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const R2_COVER_RE = /^[a-z0-9_-]{1,64}\/\d{1,16}\.(jpg|png|webp|avif)$/;
+const SITE_COVER_RE = /^\/photos\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*\.(jpg|jpeg|png|webp|avif)$/;
+
+function text(v, max) {
+  return String(v ?? "").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function cleanPage(body) {
+  const slug = String(body.slug || "").trim().toLowerCase();
+  if (!SLUG_RE.test(slug)) return { error: "The page address can only use a-z, 0-9, - and _." };
+  const title = text(body.title, 120);
+  if (!title) return { error: "Give the page a title." };
+  let year = null;
+  if (body.year !== null && body.year !== undefined && body.year !== "") {
+    year = Number(body.year);
+    if (!Number.isInteger(year) || year < 1900 || year > 2100) return { error: "Year must be a number like 2026." };
+  }
+  const gallery = String(body.gallery || "").trim().toLowerCase();
+  if (gallery && !GALLERY_RE.test(gallery)) return { error: "Gallery name can only use a-z, 0-9, - and _." };
+  const cover = String(body.cover || "").trim();
+  if (cover && !R2_COVER_RE.test(cover) && !SITE_COVER_RE.test(cover)) return { error: "Pick a cover photo from the gallery." };
+  const order = Number.isFinite(Number(body.order)) ? Math.round(Number(body.order)) : 0;
+  return {
+    page: {
+      slug, title, year,
+      kind: text(body.kind, 40),
+      gear: text(body.gear, 200),
+      blurb: text(body.blurb, 600),
+      gallery, cover,
+      hidden: body.hidden === true,
+      featured: body.featured === true,
+      order,
+      updated_at: new Date().toISOString(),
+    },
+  };
+}
+
+async function savePage(request, env, cors) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") return json({ success: false, error: "Send the page as JSON." }, 400, cors);
+  const { page, error } = cleanPage(body);
+  if (error) return json({ success: false, error }, 400, cors);
+
+  const pages = await readPages(env);
+  const at = pages.findIndex((p) => p.slug === page.slug);
+  if (at === -1 && body.create === true && pages.length >= MAX_PAGES) return json({ success: false, error: "Too many pages." }, 400, cors);
+  if (at !== -1 && body.create === true) return json({ success: false, error: "A page with that address already exists." }, 409, cors);
+  if (at === -1) pages.push({ ...page, created_at: page.updated_at });
+  else pages[at] = { ...pages[at], ...page };
+  await writePages(env, pages);
+
+  const base = `${new URL(request.url).origin}/img/`;
+  const saved = pages.find((p) => p.slug === page.slug);
+  return json({ success: true, page: { ...saved, cover_url: coverUrl(saved.cover, base) } }, 200, cors);
+}
+
+// Removes the page record only. Photos in its gallery stay where they are.
+async function deletePage(request, env, cors) {
+  const body = await request.json().catch(() => ({}));
+  const slug = String(body.slug || "");
+  const pages = await readPages(env);
+  if (!pages.some((p) => p.slug === slug)) return json({ success: false, error: "Page not found." }, 404, cors);
+  await writePages(env, pages.filter((p) => p.slug !== slug));
+  return json({ success: true }, 200, cors);
+}
+
+async function readPages(env) {
+  const obj = await env.PHOTOS.get(PAGES_KEY);
+  if (!obj) return [];
+  try { const v = await obj.json(); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+async function writePages(env, pages) {
+  await env.PHOTOS.put(PAGES_KEY, JSON.stringify(pages), { httpMetadata: { contentType: "application/json" } });
 }
 
 /* ---------- helpers ---------- */

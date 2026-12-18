@@ -374,6 +374,12 @@ h2 { font-size: var(--step-2); }
   max-width: 72ch;
 }
 
+.gallery-blurb {
+  margin: 0.75rem 0 0;
+  max-width: 62ch;
+  color: var(--concrete);
+}
+
 .gallery-facts dt { font-size: var(--step--1); }
 .gallery-facts dd { margin: 0; color: var(--kerb); }
 .gallery-facts div { display: flex; flex-direction: column; }

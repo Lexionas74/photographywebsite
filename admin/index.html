@@ -10,7 +10,7 @@
   <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/site.css">
   <link rel="stylesheet" href="/assets/admin.css">
-  <script src="/js/photos-api.js" defer></script>
+  <script src="/assets/events.js" defer></script>
   <script src="/assets/admin.js" defer></script>
 </head>
 <body class="admin">
@@ -25,7 +25,7 @@
     <section id="loginSection" class="login" aria-labelledby="login-title">
       <form id="loginForm" class="login-card" novalidate>
         <h1 id="login-title" class="login-title">Admin</h1>
-        <p class="login-note">Upload and remove photos on your site.</p>
+        <p class="login-note">Manage the photos and pages on your site.</p>
         <label class="field-label" for="passwordInput">Password</label>
         <input id="passwordInput" class="input" type="password" autocomplete="current-password" required>
         <p id="loginError" class="form-error" role="alert" hidden></p>
@@ -48,7 +48,7 @@
           <div id="newGalleryField" class="field" hidden>
             <label class="field-label" for="galleryInput">New gallery name</label>
             <input id="galleryInput" class="input" type="text" placeholder="e.g. sandown5002025" maxlength="64" autocomplete="off" spellcheck="false">
-            <p class="field-hint">Lowercase letters, numbers, - and _ only. A new gallery needs adding to the Portfolio page before it shows there.</p>
+            <p class="field-hint">Lowercase letters, numbers, - and _ only. After uploading, you can make a page for it under Pages.</p>
           </div>
         </div>
 
@@ -65,6 +65,77 @@
           <button id="clearQueueButton" class="btn btn-quiet" type="button">Clear list</button>
           <p id="queueSummary" class="queue-summary" aria-live="polite"></p>
         </div>
+
+        <div id="pagePrompt" class="page-prompt" hidden>
+          <p id="pagePromptText"></p>
+          <button id="pagePromptButton" class="btn btn-small" type="button">Make a page</button>
+        </div>
+      </section>
+
+      <!-- Pages -->
+      <section id="pagesBlock" class="block" aria-labelledby="pages-title">
+        <div class="block-head">
+          <h2 id="pages-title">Pages <span id="pageCount" class="count"></span></h2>
+          <button id="newPageButton" class="btn btn-small" type="button">New page</button>
+        </div>
+        <p id="pagesNote" class="pages-note" hidden></p>
+
+        <form id="pageEditor" class="page-editor" novalidate hidden>
+          <h3 id="editorTitle" class="editor-title">New page</h3>
+          <div class="editor-grid">
+            <div class="field field-wide">
+              <label class="field-label" for="pTitle">Title</label>
+              <input id="pTitle" class="input" type="text" maxlength="120" required placeholder="e.g. Phillip Island Superbikes">
+            </div>
+            <div class="field">
+              <label class="field-label" for="pYear">Year</label>
+              <input id="pYear" class="input" type="number" min="1900" max="2100" step="1" inputmode="numeric" placeholder="2026">
+            </div>
+            <div class="field">
+              <label class="field-label" for="pKind">Type</label>
+              <input id="pKind" class="input" type="text" maxlength="40" list="kindList" placeholder="Motorsport">
+              <datalist id="kindList"></datalist>
+            </div>
+            <div class="field field-wide">
+              <label class="field-label" for="pGear">Shot on <span class="optional">optional</span></label>
+              <input id="pGear" class="input" type="text" maxlength="200" placeholder="Canon EOS R50 with Canon EF 70-300mm">
+            </div>
+            <div class="field field-wide">
+              <label class="field-label" for="pBlurb">About this event <span class="optional">optional</span></label>
+              <textarea id="pBlurb" class="input" rows="3" maxlength="600"></textarea>
+            </div>
+            <div class="field">
+              <label class="field-label" for="pGallery">Photos from</label>
+              <select id="pGallery" class="input"></select>
+              <p id="pGalleryNote" class="field-hint" hidden>The photos for this page are stored in the site itself.</p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="pSlug">Page address</label>
+              <input id="pSlug" class="input" type="text" maxlength="64" autocomplete="off" spellcheck="false">
+              <p id="pSlugHint" class="field-hint"></p>
+            </div>
+          </div>
+
+          <fieldset class="cover-pick">
+            <legend class="field-label">Cover photo</legend>
+            <ul id="coverGrid" class="cover-grid"></ul>
+            <p id="coverEmpty" class="field-hint" hidden>Choose a gallery with photos to pick a cover.</p>
+          </fieldset>
+
+          <div class="toggles">
+            <label class="toggle"><input id="pListed" type="checkbox" checked> <span>Show on the Portfolio page</span></label>
+            <label class="toggle"><input id="pFeatured" type="checkbox"> <span>Show on the home page <span class="optional">(the 3 newest ticked pages show there)</span></span></label>
+          </div>
+
+          <p id="editorError" class="form-error" role="alert" hidden></p>
+          <div class="editor-actions">
+            <button id="savePageButton" class="btn" type="submit">Save page</button>
+            <button id="cancelPageButton" class="btn btn-quiet" type="button">Cancel</button>
+            <button id="removePageButton" class="btn btn-quiet btn-danger" type="button" hidden>Delete page</button>
+          </div>
+        </form>
+
+        <ul id="pageList" class="page-list" aria-live="polite"></ul>
       </section>
 
       <!-- Library -->

@@ -5,7 +5,11 @@
 (function () {
   "use strict";
 
-  const bySlug = Object.fromEntries(EVENTS.map((e) => [e.slug, e]));
+  // Pages made or changed in the admin page live on the photo API (/api/pages). They are
+  // merged over the pages built into the site (assets/events.js) before anything renders.
+  const BUILT_IN = new Set(EVENTS.map((e) => e.slug));
+  const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+  let bySlug = Object.fromEntries(EVENTS.map((e) => [e.slug, e]));
 
   function el(tag, attrs, ...children) {
     const node = document.createElement(tag);
@@ -19,8 +23,81 @@
   }
 
   function eventUrl(e) {
-    return `/portfolio/collections/${e.slug}.html`;
+    return BUILT_IN.has(e.slug)
+      ? `/portfolio/collections/${e.slug}.html`
+      : `/portfolio/gallery.html?g=${encodeURIComponent(e.slug)}`;
   }
+
+  function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
+
+  // Covers may only come from this site or from our own photo API.
+  function safeCover(u) {
+    if (typeof u !== "string" || !u) return "";
+    if (u.startsWith(PHOTOS_API + "/img/")) return u;
+    if (/^\/photos\/[A-Za-z0-9_\/.-]+$/.test(u) && !u.includes("..")) return u;
+    return "";
+  }
+
+  async function fetchPages() {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    try {
+      const res = await fetch(`${PHOTOS_API}/api/pages`, { signal: ctl.signal });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return []; // photo server not reachable or not updated yet: show the built-in pages
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function mergePages(pages) {
+    const out = EVENTS.map((e, i) => ({ ...e, _i: i }));
+    const index = Object.fromEntries(out.map((e) => [e.slug, e]));
+    pages.forEach((p, n) => {
+      if (!p || !SLUG_RE.test(p.slug) || !str(p.title, 120)) return;
+      const year = Number.isInteger(p.year) ? p.year : null;
+      const fields = {
+        title: str(p.title, 120),
+        year,
+        kind: str(p.kind, 40),
+        gear: str(p.gear, 200),
+        blurb: str(p.blurb, 600),
+        unlisted: p.hidden === true,
+        featured: p.featured === true,
+        order: Number.isFinite(p.order) ? p.order : 0,
+      };
+      const cover = safeCover(p.cover_url);
+      const gallery = typeof p.gallery === "string" && /^[a-z0-9_-]{1,64}$/.test(p.gallery) ? p.gallery : "";
+      const e = index[p.slug];
+      if (e) {
+        Object.assign(e, fields);
+        if (cover) e.cover = cover;
+        if (gallery && !e.photos) e.r2 = gallery;
+      } else {
+        const add = { slug: p.slug, ...fields, cover, r2: gallery || null, _i: EVENTS.length + n };
+        out.push(add);
+        index[p.slug] = add;
+      }
+    });
+    return out;
+  }
+
+  let ready = null;
+  function events() {
+    if (!ready) {
+      ready = fetchPages().then((pages) => {
+        const list = mergePages(pages);
+        bySlug = Object.fromEntries(list.map((e) => [e.slug, e]));
+        return list;
+      });
+    }
+    return ready;
+  }
+
+  const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || a._i - b._i;
 
   function plural(n, word) {
     return `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -68,15 +145,15 @@
 
   function eventCard(e, count, eager, showYear) {
     const meta = el("span", { class: "event-meta" },
-      el("span", { text: showYear && e.year ? `${e.kind}, ${e.year}` : e.kind }),
+      el("span", { text: [e.kind, showYear ? e.year : null].filter(Boolean).join(", ") }),
       count === null ? null : el("span", { class: "event-count", text: plural(count, "photo") }));
     return el("li", { class: "event" },
       el("a", { href: eventUrl(e) },
         el("span", { class: "event-cover" },
-          el("img", {
+          e.cover ? el("img", {
             src: e.cover, alt: "", width: 960, height: 640,
             loading: eager ? "eager" : "lazy", decoding: "async",
-          })),
+          }) : null),
         el("span", { class: "event-title", text: e.title }),
         meta));
   }
@@ -100,31 +177,35 @@
     fillCounts(list);
   }
 
-  function initHome() {
+  async function initHome() {
     const list = document.querySelector("[data-recent]");
     if (!list) return;
-    const events = list.dataset.recent.split(",").map((s) => bySlug[s.trim()]).filter(Boolean);
-    renderEventList(list, events, false, true);
+    const all = await events();
+    // Pages ticked "Show on home page" in the admin page; the slugs in the HTML are only a fallback.
+    let chosen = all.filter((e) => e.featured && !e.unlisted).sort((a, b) => (b.year || 0) - (a.year || 0) || byOrder(a, b));
+    if (!chosen.length) chosen = list.dataset.recent.split(",").map((s) => bySlug[s.trim()]).filter(Boolean);
+    renderEventList(list, chosen.slice(0, 3), false, true);
   }
 
-  function initPortfolio() {
+  async function initPortfolio() {
     const root = document.querySelector("[data-portfolio]");
     if (!root) return;
-    const listed = EVENTS.filter((e) => !e.unlisted);
-    const years = [...new Set(listed.map((e) => e.year))].sort((a, b) => b - a);
+    const listed = (await events()).filter((e) => !e.unlisted).sort(byOrder);
+    const years = [...new Set(listed.map((e) => e.year || 0))].sort((a, b) => b - a);
+    const label = (y) => (y ? String(y) : "Other");
 
     const groups = years.map((y) => {
       const list = el("ul", { class: "events" });
-      renderEventList(list, listed.filter((e) => e.year === y), y === years[0]);
+      renderEventList(list, listed.filter((e) => (e.year || 0) === y), y === years[0]);
       const section = el("section", { class: "year-group", "data-year": y, "aria-labelledby": `y${y}` },
-        el("h2", { id: `y${y}`, text: String(y) }), list);
+        el("h2", { id: `y${y}`, text: label(y) }), list);
       root.append(section);
       return section;
     });
 
     const sw = document.querySelector("[data-year-switch]");
     const buttons = ["all", ...years].map((y) =>
-      el("button", { type: "button", "data-year": y, "aria-pressed": y === "all" ? "true" : "false", text: y === "all" ? "All years" : String(y) }));
+      el("button", { type: "button", "data-year": y, "aria-pressed": y === "all" ? "true" : "false", text: y === "all" ? "All years" : label(y) }));
     buttons.forEach((b) => sw.append(b));
     sw.addEventListener("click", (ev) => {
       const b = ev.target.closest("button");
@@ -136,14 +217,45 @@
 
   /* ---------- Gallery page ---------- */
 
+  // The page head is rebuilt from the data, so changes made in the admin page show here too.
+  function fillHead(main, e) {
+    const name = `${e.title}${e.year ? " " + e.year : ""}`;
+    document.title = `${name} | Stuart Clarkson Photography`;
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) desc.setAttribute("content", `Photos from ${name} by Stuart Clarkson.`);
+    main.querySelector(".page-title").textContent = name;
+    const fact = (term, value, attrs) => el("div", {}, el("dt", { text: term }), el("dd", { ...attrs, text: value }));
+    const facts = main.querySelector(".gallery-facts");
+    facts.replaceChildren(...[
+      e.year ? fact("Year", String(e.year)) : null,
+      e.kind ? fact("Type", e.kind) : null,
+      fact("Photos", "Loading", { "data-count": true }),
+      e.gear ? fact("Shot on", e.gear) : null,
+    ].filter(Boolean));
+    let blurb = main.querySelector(".gallery-blurb");
+    if (e.blurb) {
+      if (!blurb) { blurb = el("p", { class: "gallery-blurb" }); facts.before(blurb); }
+      blurb.textContent = e.blurb;
+    } else if (blurb) blurb.remove();
+  }
+
   async function initGallery() {
     const main = document.querySelector("[data-event]");
     if (!main) return;
-    const e = bySlug[main.dataset.event];
-    if (!e) return;
+    await events();
+    const slug = main.dataset.event || new URLSearchParams(location.search).get("g") || "";
+    const e = SLUG_RE.test(slug) ? bySlug[slug] : null;
+    const status = main.querySelector(".gallery-status");
+    if (!e) {
+      main.querySelector(".page-title").textContent = "Page not found";
+      main.querySelector(".gallery-facts").replaceChildren();
+      status.hidden = false;
+      status.textContent = "This gallery doesn't exist or has been removed.";
+      return;
+    }
+    fillHead(main, e);
 
     const grid = main.querySelector(".photo-grid");
-    const status = main.querySelector(".gallery-status");
     const countEl = main.querySelector("[data-count]");
     const photos = await galleryPhotos(e);
 
