@@ -17,6 +17,11 @@
   <header class="admin-bar">
     <a class="wordmark" href="/">Stuart Clarkson</a>
     <span class="admin-bar-label">Admin</span>
+    <nav id="adminNav" class="admin-nav" aria-label="Admin sections" hidden>
+      <a href="#home" data-view="home">Home</a>
+      <a href="#photos" data-view="photos">Photos</a>
+      <a href="#pages" data-view="pages">Pages</a>
+    </nav>
     <button id="logoutButton" class="btn btn-quiet btn-small" type="button" hidden>Log out</button>
   </header>
 
@@ -34,6 +39,36 @@
     </section>
 
     <div id="adminPanel" class="workspace" hidden>
+      <!-- Start screen -->
+      <section id="homeView" class="view admin-home" data-view="home" aria-labelledby="home-title" hidden>
+        <h1 id="home-title" class="home-title">What would you like to do?</h1>
+        <div class="choices">
+          <button id="chooseUpload" class="choice" type="button">
+            <span class="choice-art" aria-hidden="true"><img id="uploadArt" alt=""></span>
+            <span class="choice-text">
+              <span class="choice-name">Upload photos</span>
+              <span class="choice-note">Add photos to a gallery. Location and camera details are removed first.</span>
+              <span id="photoStat" class="choice-stat">Loading photos</span>
+            </span>
+          </button>
+          <button id="chooseNewPage" class="choice" type="button">
+            <span class="choice-art" aria-hidden="true"><img id="pageArt" alt=""></span>
+            <span class="choice-text">
+              <span class="choice-name">Make a new page</span>
+              <span class="choice-note">Turn a gallery into a page on your site, with a title, cover and year.</span>
+              <span id="pageStat" class="choice-stat">Loading pages</span>
+            </span>
+          </button>
+        </div>
+        <div class="home-more">
+          <span>Or work on what's there:</span>
+          <a class="btn btn-quiet btn-small" href="#pages">Edit pages</a>
+          <button id="chooseReorder" class="btn btn-quiet btn-small" type="button">Reorder pages</button>
+          <a class="btn btn-quiet btn-small" href="#photos">Browse photos</a>
+        </div>
+      </section>
+
+      <div id="photosView" class="view" data-view="photos" hidden>
       <!-- Upload -->
       <section class="block" aria-labelledby="upload-title">
         <div class="block-head">
@@ -72,13 +107,49 @@
         </div>
       </section>
 
+      <!-- Library -->
+      <section class="block" aria-labelledby="library-title">
+        <div class="block-head">
+          <h2 id="library-title">Photos <span id="libraryCount" class="count"></span></h2>
+          <div class="library-tools">
+            <label class="visually-hidden" for="searchInput">Search titles</label>
+            <input id="searchInput" class="input input-small" type="search" placeholder="Search titles">
+            <label class="visually-hidden" for="deleteSortBy">Sort</label>
+            <select id="deleteSortBy" class="input input-small">
+              <option value="id_desc">Newest first</option>
+              <option value="id_asc">Oldest first</option>
+              <option value="order">Gallery order</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="galleryChips" class="chips" role="group" aria-label="Filter by gallery"></div>
+
+        <ul id="library" class="library" aria-live="polite"></ul>
+        <p id="libraryEmpty" class="library-empty" hidden>No photos match.</p>
+      </section>
+      </div>
+
+      <div id="pagesView" class="view" data-view="pages" hidden>
       <!-- Pages -->
       <section id="pagesBlock" class="block" aria-labelledby="pages-title">
         <div class="block-head">
           <h2 id="pages-title">Pages <span id="pageCount" class="count"></span></h2>
-          <button id="newPageButton" class="btn btn-small" type="button">New page</button>
+          <div class="head-actions">
+            <button id="reorderButton" class="btn btn-quiet btn-small" type="button">Reorder</button>
+            <button id="newPageButton" class="btn btn-small" type="button">New page</button>
+          </div>
         </div>
         <p id="pagesNote" class="pages-note" hidden></p>
+
+        <div id="reorderBar" class="reorder-bar" hidden>
+          <p>Drag pages, or use the arrows, to set the order they show in on your Portfolio page. Pages stay grouped by year.</p>
+          <div class="reorder-actions">
+            <button id="saveOrderButton" class="btn btn-small" type="button" disabled>Save order</button>
+            <button id="cancelOrderButton" class="btn btn-quiet btn-small" type="button">Cancel</button>
+          </div>
+        </div>
+        <ol id="reorderList" class="reorder" hidden></ol>
 
         <form id="pageEditor" class="page-editor" novalidate hidden>
           <h3 id="editorTitle" class="editor-title">New page</h3>
@@ -124,7 +195,7 @@
 
           <div class="toggles">
             <label class="toggle"><input id="pListed" type="checkbox" checked> <span>Show on the Portfolio page</span></label>
-            <label class="toggle"><input id="pFeatured" type="checkbox"> <span>Show on the home page <span class="optional">(the 3 newest ticked pages show there)</span></span></label>
+            <label class="toggle"><input id="pFeatured" type="checkbox"> <span>Show on the home page <span class="optional">(the first 3 ticked pages, in your Portfolio order)</span></span></label>
           </div>
 
           <p id="editorError" class="form-error" role="alert" hidden></p>
@@ -137,28 +208,7 @@
 
         <ul id="pageList" class="page-list" aria-live="polite"></ul>
       </section>
-
-      <!-- Library -->
-      <section class="block" aria-labelledby="library-title">
-        <div class="block-head">
-          <h2 id="library-title">Photos <span id="libraryCount" class="count"></span></h2>
-          <div class="library-tools">
-            <label class="visually-hidden" for="searchInput">Search titles</label>
-            <input id="searchInput" class="input input-small" type="search" placeholder="Search titles">
-            <label class="visually-hidden" for="deleteSortBy">Sort</label>
-            <select id="deleteSortBy" class="input input-small">
-              <option value="id_desc">Newest first</option>
-              <option value="id_asc">Oldest first</option>
-              <option value="order">Gallery order</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="galleryChips" class="chips" role="group" aria-label="Filter by gallery"></div>
-
-        <ul id="library" class="library" aria-live="polite"></ul>
-        <p id="libraryEmpty" class="library-empty" hidden>No photos match.</p>
-      </section>
+      </div>
     </div>
   </main>
 

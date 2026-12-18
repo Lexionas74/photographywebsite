@@ -10,6 +10,7 @@
   const $ = (id) => document.getElementById(id);
 
   let token = sessionStorage.getItem(TOKEN_KEY) || "";
+  let pagesLoaded = Promise.resolve();
   let images = [];
   let filter = "";
 
@@ -163,6 +164,7 @@
   function showLogin(message) {
     panel.hidden = true;
     logoutButton.hidden = true;
+    $("adminNav").hidden = true;
     loginSection.hidden = false;
     loginError.hidden = !message;
     loginError.textContent = message || "";
@@ -173,7 +175,9 @@
     loginSection.hidden = true;
     panel.hidden = false;
     logoutButton.hidden = false;
-    loadLibrary().then(loadPages);
+    $("adminNav").hidden = false;
+    route();
+    pagesLoaded = loadLibrary().then(loadPages);
   }
 
   function loginFailed(message) {
@@ -592,6 +596,7 @@
       pagesNote.textContent = "Making and editing pages needs the latest photo server. Once it's updated, you can do it here.";
     }
     newPageButton.disabled = !pagesReady;
+    reorderButton.disabled = !pagesReady;
     renderPages();
     checkPagePrompt();
   }
@@ -602,6 +607,7 @@
     const kinds = [...new Set(pages.map((p) => p.kind).filter(Boolean))].sort();
     $("kindList").replaceChildren(...kinds.map((k) => el("option", { value: k })));
     pageList.replaceChildren(...pages.map((p, n) => pageRow(p, n)));
+    fillHome();
   }
 
   function pageRow(p, n) {
@@ -632,6 +638,254 @@
     li.style.setProperty("--n", String(Math.min(n, 20)));
     return li;
   }
+
+  /* ---------- Reorder pages ---------- */
+
+  // Pages show on the Portfolio page grouped by year (newest first), and in this order inside
+  // each year. Saving gives every page in a year you changed an order number of 10, 20, 30...
+  const reorderButton = $("reorderButton");
+  const reorderList = $("reorderList");
+  const reorderBar = $("reorderBar");
+  const saveOrderButton = $("saveOrderButton");
+  const R2_COVER_RE = /^[a-z0-9_-]{1,64}\/\d{1,16}\.(jpg|png|webp|avif)$/;
+  const SITE_COVER_RE = /^\/photos\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*\.(jpg|jpeg|png|webp|avif)$/;
+  let reordering = false;
+  const touched = new Set();   // year groups you moved something in
+
+  const ARROWS = { up: "M12 19V5M6 11l6-6 6 6", down: "M12 5v14M6 13l6 6 6-6", grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" };
+  function arrow(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", ARROWS[name]);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", name === "grip" ? "3" : "1.75");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+    return svg;
+  }
+
+  const sortedPages = () => allPages().sort((a, b) => (b.year || 0) - (a.year || 0) || a.order - b.order || a.i - b.i);
+  const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Moves rows with a short slide, so you can see where everything went.
+  function slide(list, change, skip) {
+    const rows = [...list.children].filter((r) => r !== skip);
+    const before = new Map(rows.map((r) => [r, r.getBoundingClientRect().top]));
+    change();
+    if (reduceMotion()) return;
+    rows.forEach((r) => {
+      const d = before.get(r) - r.getBoundingClientRect().top;
+      if (d) r.animate([{ transform: `translateY(${d}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(0.2, 0.7, 0.1, 1)" });
+    });
+  }
+
+  function markMoved(list) {
+    touched.add(list.dataset.year);
+    saveOrderButton.disabled = false;
+    updateArrows(list);
+  }
+
+  function updateArrows(list) {
+    const rows = [...list.children];
+    rows.forEach((r, n) => {
+      r.querySelector("[data-move=up]").disabled = n === 0;
+      r.querySelector("[data-move=down]").disabled = n === rows.length - 1;
+      r.querySelector(".order-pos").textContent = String(n + 1);
+    });
+  }
+
+  function move(row, dir) {
+    const list = row.parentElement;
+    const other = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+    if (!other) return;
+    slide(list, () => (dir < 0 ? list.insertBefore(row, other) : list.insertBefore(other, row)));
+    row.classList.remove("is-bumped");
+    void row.offsetWidth;
+    row.classList.add("is-bumped");
+    markMoved(list);
+  }
+
+  function orderRow(p) {
+    const thumb = el("span", { class: "page-thumb" });
+    if (p.coverUrl) {
+      const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+      img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
+      img.src = p.coverUrl;
+      thumb.append(img);
+    }
+    const grip = el("button", { type: "button", class: "grip", "aria-label": `Drag to move ${p.title}` }, arrow("grip"));
+    const up = el("button", { type: "button", class: "icon-btn", "data-move": "up", "aria-label": `Move ${p.title} up` }, arrow("up"));
+    const down = el("button", { type: "button", class: "icon-btn", "data-move": "down", "aria-label": `Move ${p.title} down` }, arrow("down"));
+    const row = el("li", { class: `order-row${p.hidden ? " is-hidden-page" : ""}`, "data-slug": p.slug },
+      grip,
+      el("span", { class: "order-pos" }),
+      thumb,
+      el("span", { class: "page-text" },
+        el("span", { class: "page-name", text: p.title }),
+        el("span", { class: "page-meta", text: p.hidden ? "Hidden, so not on the Portfolio page" : p.kind || "" })),
+      el("span", { class: "order-arrows" }, up, down));
+    up.addEventListener("click", () => move(row, -1));
+    down.addEventListener("click", () => move(row, 1));
+    grip.addEventListener("pointerdown", (ev) => drag(ev, row, grip));
+    grip.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+        ev.preventDefault();
+        move(row, ev.key === "ArrowUp" ? -1 : 1);
+        grip.focus();
+      }
+    });
+    return row;
+  }
+
+  // Drag with a mouse, finger or pen. The row follows the pointer and the others slide out of the way.
+  function drag(ev, row, grip) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const list = row.parentElement;
+    row.classList.add("is-dragging");
+    list.classList.add("is-sorting");
+    let startY = ev.clientY + window.scrollY;   // page position, so scrolling mid-drag keeps the row under the finger
+    let lastY = ev.clientY;
+    let dy = 0;
+    let moved = false;
+    let scrollTimer = 0;
+    const mid = (r) => r.offsetTop + r.offsetHeight / 2;   // layout position, ignores the slide animation
+
+    const place = () => {
+      dy = lastY + window.scrollY - startY;
+      for (;;) {
+        const centre = row.offsetTop + dy + row.offsetHeight / 2;
+        const next = row.nextElementSibling;
+        const prev = row.previousElementSibling;
+        let change = null;
+        if (next && centre > mid(next)) change = () => list.insertBefore(next, row);
+        else if (prev && centre < mid(prev)) change = () => list.insertBefore(prev, row.nextElementSibling);   // move the other row, so the dragged one keeps the pointer
+        if (!change) break;
+        const was = row.offsetTop;
+        slide(list, change, row);
+        startY += row.offsetTop - was;   // keep the row under the pointer after it changes place
+        dy = lastY + window.scrollY - startY;
+        moved = true;
+      }
+      row.style.transform = `translateY(${dy}px)`;
+    };
+    // Near the top or bottom of the screen, scroll the page so a long list can be dragged on a phone.
+    const edgeScroll = () => {
+      const bar = reorderBar.getBoundingClientRect().bottom;
+      const top = Math.max(bar, 0) + 48;
+      const bottom = window.innerHeight - 48;
+      const step = lastY < top ? -Math.ceil((top - lastY) / 6) : lastY > bottom ? Math.ceil((lastY - bottom) / 6) : 0;
+      if (step) {
+        const before = window.scrollY;
+        window.scrollBy(0, Math.max(-24, Math.min(24, step)));
+        if (window.scrollY !== before) place();
+      }
+      scrollTimer = requestAnimationFrame(edgeScroll);
+    };
+    const onMove = (e) => { lastY = e.clientY; place(); };
+    const onUp = () => {
+      cancelAnimationFrame(scrollTimer);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      row.style.transform = "";
+      if (dy && !reduceMotion()) row.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(0.2, 0.7, 0.1, 1)" });
+      row.classList.remove("is-dragging");
+      list.classList.remove("is-sorting");
+      if (moved) markMoved(list);
+    };
+    scrollTimer = requestAnimationFrame(edgeScroll);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  function startReorder() {
+    if (!pagesReady || reordering) return;
+    closeEditor();
+    reordering = true;
+    touched.clear();
+    const pages = sortedPages();
+    const years = [...new Set(pages.map((p) => p.year || 0))];
+    reorderList.replaceChildren(...years.map((y, n) => {
+      const list = el("ol", { class: "order-list", "data-year": String(y), "aria-label": `Pages from ${y || "no year"}` },
+        ...pages.filter((p) => (p.year || 0) === y).map(orderRow));
+      const group = el("li", { class: "order-group" }, el("h3", { class: "order-year", text: y ? String(y) : "Other" }), list);
+      group.style.setProperty("--n", String(Math.min(n, 12)));
+      return group;
+    }));
+    reorderList.querySelectorAll(".order-list").forEach(updateArrows);
+    saveOrderButton.disabled = true;
+    pageList.hidden = true;
+    reorderList.hidden = false;
+    reorderBar.hidden = false;
+    reorderButton.hidden = true;
+    newPageButton.hidden = true;
+  }
+
+  function stopReorder() {
+    reordering = false;
+    reorderList.hidden = true;
+    reorderBar.hidden = true;
+    pageList.hidden = false;
+    reorderButton.hidden = false;
+    newPageButton.hidden = false;
+    renderPages();
+  }
+
+  function coverForSave(p) {
+    let c = p.cover || "";
+    if (c.startsWith(PHOTOS_API)) c = keyFromUrl(c);
+    return R2_COVER_RE.test(c) || SITE_COVER_RE.test(c) ? c : "";
+  }
+
+  saveOrderButton.addEventListener("click", async () => {
+    const bySlug = Object.fromEntries(allPages().map((p) => [p.slug, p]));
+    const changes = [];
+    reorderList.querySelectorAll(".order-list").forEach((list) => {
+      if (!touched.has(list.dataset.year)) return;
+      [...list.children].forEach((row, n) => {
+        const p = bySlug[row.dataset.slug];
+        const order = (n + 1) * 10;
+        if (p && p.order !== order) changes.push({ p, order });
+      });
+    });
+    if (!changes.length) { stopReorder(); return; }
+    saveOrderButton.disabled = true;
+    $("cancelOrderButton").disabled = true;
+    let done = 0;
+    try {
+      for (const { p, order } of changes) {
+        saveOrderButton.textContent = `Saving ${done + 1} of ${changes.length}`;
+        const { res, data } = await postJSON("/api/pages/save", {
+          slug: p.slug, title: p.title, year: p.year || null,
+          kind: p.kind || "", gear: p.gear || "", blurb: p.blurb || "",
+          gallery: p.local ? "" : p.gallery || "",
+          cover: coverForSave(p),
+          hidden: !!p.hidden, featured: !!p.featured, order,
+        });
+        if (!res.ok || !data.success) throw new Error(data.error || "Couldn't save the order.");
+        records = records.filter((r) => r.slug !== data.page.slug).concat(data.page);
+        done++;
+      }
+      stopReorder();
+      toast("Order saved. Your Portfolio page shows it within a minute.", "good");
+    } catch (err) {
+      if (token) toast(`${err.message} ${done} of ${changes.length} pages were saved. Press Save order to try the rest.`, "error");
+      saveOrderButton.disabled = false;
+    } finally {
+      saveOrderButton.textContent = "Save order";
+      $("cancelOrderButton").disabled = false;
+    }
+  });
+
+  reorderButton.addEventListener("click", startReorder);
+  $("cancelOrderButton").addEventListener("click", stopReorder);
 
   function slugify(t) {
     return t.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
@@ -857,11 +1111,70 @@
   $("pagePromptButton").addEventListener("click", () => {
     const m = promptGallery.match(/^(.*?)[-_]?((?:19|20)\d\d)$/);
     const words = (m ? m[1] : promptGallery).replace(/[-_]+/g, " ").trim();
+    go("pages");
     openEditor(null, {
       gallery: promptGallery,
       title: words.replace(/\b\w/g, (c) => c.toUpperCase()),
       year: m ? m[2] : "",
     });
+  });
+
+  /* ---------- Start screen and sections ---------- */
+
+  const views = { home: $("homeView"), photos: $("photosView"), pages: $("pagesView") };
+  let current = null;
+
+  function route() {
+    const name = views[location.hash.slice(1)] ? location.hash.slice(1) : "home";
+    if (name === current) return;
+    if (current === "pages" && reordering) stopReorder();
+    current = name;
+    Object.entries(views).forEach(([k, v]) => { v.hidden = k !== name; });
+    document.querySelectorAll("#adminNav a").forEach((a) => {
+      if (a.dataset.view === name) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    window.scrollTo(0, 0);
+  }
+
+  function go(name) {
+    if (location.hash !== `#${name}`) history.pushState(null, "", `#${name}`);
+    route();
+  }
+
+  window.addEventListener("hashchange", route);
+  window.addEventListener("popstate", route);
+
+  function setArt(img, src) {
+    if (!src || !(src.startsWith(PHOTOS_API + "/img/") || src.startsWith("/photos/"))) return;
+    img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
+    img.src = src;
+  }
+
+  // Fills the start screen with your latest photo, your newest page and a count of each.
+  function fillHome() {
+    const galleries = new Set(images.map((i) => i.gallery)).size;
+    $("photoStat").textContent = images.length ? `${plural(images.length, "photo")} in ${galleries} ${galleries === 1 ? "gallery" : "galleries"}` : "No photos yet";
+    const latest = images.reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+    if (latest) setArt($("uploadArt"), latest.image_url);
+    const pages = allPages();
+    const shown = pages.filter((p) => !p.hidden).length;
+    $("pageStat").textContent = `${plural(pages.length, "page")}, ${shown} on your Portfolio`;
+    const newest = sortedPages().find((p) => !p.hidden && p.coverUrl);
+    if (newest) setArt($("pageArt"), newest.coverUrl);
+  }
+
+  $("chooseUpload").addEventListener("click", () => {
+    go("photos");
+    $("galleryDropdown").focus({ preventScroll: true });
+  });
+  $("chooseNewPage").addEventListener("click", () => {
+    go("pages");
+    pagesLoaded.then(() => { if (pagesReady) openEditor(null); });
+  });
+  $("chooseReorder").addEventListener("click", () => {
+    go("pages");
+    pagesLoaded.then(startReorder);
   });
 
   /* ---------- Start ---------- */
