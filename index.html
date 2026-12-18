@@ -1,96 +1,68 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-AU">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Home - Stuart Clarkson Photography</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
-  <style>
-    body {
-      font-family: 'Poppins', sans-serif;
-    }
-    html, body {
-      height: 100%;
-    }
-
-    body {
-      display: flex;
-      flex-direction: column;
-    }
-
-    footer {
-      margin-top: auto;
-    }
-
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://scp-photos.stuart-clarkson-photography.workers.dev; connect-src https://scp-photos.stuart-clarkson-photography.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Stuart Clarkson Photography</title>
+  <meta name="description" content="Motorsport photography from Melbourne, Australia: Formula 1, Supercars, GT racing and more.">
+  <meta name="theme-color" content="#2a2c2f">
+  <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://scp-photos.stuart-clarkson-photography.workers.dev" crossorigin>
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="preload" as="image" href="/photos/hero/hero-2000.webp" imagesrcset="/photos/hero/hero-1280.webp 1280w, /photos/hero/hero-2000.webp 2000w, /photos/hero/hero-2800.webp 2800w" imagesizes="100vw" fetchpriority="high">
+  <script src="/assets/events.js" defer></script>
+  <script src="/assets/site.js" defer></script>
 </head>
-<body class="bg-gradient-to-r from-gray-900 via-black-900 to-blue-900 text-white">
-  <!-- Header -->
-  <header class="flex justify-between items-center p-5">
-    <a href="https://stuartclarksonphotography.com" class="text-3xl font-bold">Stuart Clarkson</a>
-    <nav>
-      <ul class="flex space-x-6 text-lg">
-        <a href="https://stuartclarksonphotography.com/socials" class="transform hover:scale-105 inline-block hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-full transition-all duration-500">Socials</a>
-        <a href="https://stuartclarksonphotography.com/portfolio" class="transform hover:scale-105 inline-block hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-full transition-all duration-500">Portfolio</a>
-        
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header site-header--over">
+    <a class="wordmark" href="/">Stuart Clarkson</a>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="/portfolio/">Portfolio</a></li>
+        <li><a href="/socials.html">Contact</a></li>
       </ul>
     </nav>
   </header>
-
-  <!-- Main Content -->
-
-  <center><p class="text-2xl font-bold">Recent Work</p></center>
-  <main class="flex justify-center items-center min-h-2500px">
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-5 p-5 max-w-7xl">
-      <div class="bg-gray-800 hover:bg-blue-600 font-bold rounded-xl transform hover:scale-105 hover:shadow-2xl overflow-hidden shadow-lg transition-all duration-300">
-        <a href="https://stuartclarksonphotography.com/portfolio/collections/gtwc2025.html">
-        <img src="images/rsz_sjcphotography-119.jpg" alt="2025 sandown3002025 R7/8" class="w-full h-96 object-cover">
-        <div class="p-4">
-          <p class="text-2xl font-bold">2025 GT World Challenge Round 7&8</p>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <img src="/photos/hero/hero-2000.webp"
+           srcset="/photos/hero/hero-1280.webp 1280w, /photos/hero/hero-2000.webp 2000w, /photos/hero/hero-2800.webp 2800w"
+           sizes="100vw" width="2800" height="1867" alt="A red GT car racing past the grandstand, spectators in silhouette"
+           fetchpriority="high" decoding="async">
+      <div class="hero-text">
+        <div class="hero-name">
+          <h1 id="hero-title"><span>Stuart</span> <span>Clarkson</span></h1>
+          <span class="sector-bar" aria-hidden="true"></span>
         </div>
-      </a>
+        <p>Motorsport photographer based in Melbourne, Australia.</p>
       </div>
+    </section>
 
-      <!-- Card 2 -->
-      <div class="bg-gray-800 hover:bg-blue-600 font-bold rounded-xl transform hover:scale-105 hover:shadow-2xl overflow-hidden shadow-lg transition-all duration-300">
-        <a href="https://stuartclarksonphotography.com/portfolio/collections/sandown3002025.html">
-        <img src="images/rsz_sjcphotography-78.jpg" alt="2025 Sandown 300" class="w-full h-96 object-cover">
-        <div class="p-4">
-          <p class="text-2xl font-bold">2025 Sandown 300</p>
-        </div>
-        </a>
+    <section class="section" aria-labelledby="recent-title">
+      <div class="section-head">
+        <h2 id="recent-title">Recent work</h2>
+        <a class="text-link" href="/portfolio/">See all events</a>
       </div>
- 
+      <ul class="events" data-recent="gtwc2025,sandown3002025,ausgp2025"></ul>
+    </section>
 
-      <div class="bg-gray-800 hover:bg-blue-600 font-bold rounded-xl transform hover:scale-105 hover:shadow-2xl overflow-hidden shadow-lg transition-all duration-300">
-        <a href="https://stuartclarksonphotography.com/portfolio/collections/ausgp2025.html">
-        <img src="images/rsz_sjcphotography-27.jpg" alt="aus gp 2025" class="w-full h-96 object-cover">
-        <div class="p-4">
-          <p class="text-2xl font-bold">Australian Grand Prix 2025</p>
-        </div>
-        </a>  
+    <section class="section about" aria-labelledby="about-title">
+      <h2 id="about-title">About</h2>
+      <div>
+        <p>I photograph motorsport around Melbourne, from Formula 1 at Albert Park to Supercars at Sandown, with the odd airshow and car museum in between.</p>
+        <p>For prints, event coverage or to use a photo, <a href="/socials.html">get in touch</a>.</p>
       </div>
-  </div>
-
+    </section>
   </main>
-    <section class="relative left-1/2 transform -translate-x-1/2 w-screen flex justify-center mt-16 mb-10">  
-        <a href="https://stuartclarksonphotography.com/portfolio" class="transform hover:scale-105 inline-block bg-gray-800 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-full transition-all duration-300">View Full Portfolio</a>
-    </section>
-
-    <section>
-      <h2 class="text-3xl font-bold text-center py-3">About Me</h2>
-      <p class="text-center">Motorsport Photographer based in Melbourne Australia</p>
-    </section>
-    <a href="https://stuartclarksonphotography.com/admin" class="text-2xl font-bold text-transparent text-right">Adminn</a> 
-<footer class="w-full bg-gray-900 text-gray-400 py-3 text-center">
-    <p class="text-sm">© 2026 Stuart Clarkson Photography. All rights reserved.</p>
-</footer>
-
-
-
-
+  <footer class="site-footer">
+    <p>&copy; 2026 Stuart Clarkson Photography. Photos may not be used without permission.</p>
+    <ul>
+      <li><a href="https://www.instagram.com/stuartclarkson.photography/" rel="noopener">Instagram</a></li>
+      <li><a href="mailto:stuartclarksonphotography@gmail.com">Email</a></li>
+    </ul>
+  </footer>
 </body>
 </html>

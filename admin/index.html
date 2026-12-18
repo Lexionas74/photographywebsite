@@ -1,556 +1,90 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-AU">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Admin Panel - Stuart Clarkson Photography</title>
-
-  <!-- Tailwind + photo API -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/js/photos-api.js"></script>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap"
-    rel="stylesheet"
-  />
-
-  <style>
-    body {
-      font-family: "Poppins", sans-serif;
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: https://scp-photos.stuart-clarkson-photography.workers.dev; connect-src https://scp-photos.stuart-clarkson-photography.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin | Stuart Clarkson Photography</title>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/js/photos-api.js" defer></script>
+  <script src="/assets/admin.js" defer></script>
 </head>
+<body>
+  <header class="site-header">
+    <a class="wordmark" href="/">Stuart Clarkson</a>
+  </header>
 
-<body class="bg-gray-900 text-white min-h-screen flex flex-col">
+  <main class="admin-wrap">
+    <section id="loginSection" class="panel" aria-labelledby="login-title">
+      <h1 id="login-title" class="page-title">Admin</h1>
+      <div class="inline-fields">
+        <div class="field">
+          <label for="passwordInput">Password</label>
+          <input id="passwordInput" class="input" type="password" autocomplete="current-password">
+        </div>
+        <button id="loginButton" class="btn" type="button">Log in</button>
+      </div>
+      <p id="loginError" class="error hidden" role="alert">Incorrect password. Please try again.</p>
+    </section>
 
-  <!-- MAIN WRAPPER -->
-  <div class="flex-1 p-3">
-    <header class="flex justify-between items-center p-5">
-      <a href="https://stuartclarksonphotography.com" class="text-3xl font-bold">
-        Stuart Clarkson
-      </a>
-    </header>
-
-    <!-- LOGIN -->
-    <div id="loginSection" class="text-center max-w-lg mx-auto mt-10">
-      <h1 class="text-3xl font-bold mb-4">Admin Login</h1>
-
-      <input
-        id="passwordInput"
-        type="password"
-        class="px-4 py-2 text-black rounded-lg w-64"
-        placeholder="Enter admin password"
-      />
-
-      <button
-        id="loginButton"
-        class="ml-3 bg-blue-600 px-4 py-2 rounded-lg hover:bg-blue-700 transition">Login
-      </button>
-
-      <p
-        id="loginError"
-        class="text-red-400 mt-3 hidden"
-      >
-        Incorrect password. Please try again.
-      </p>
-    </div>
-
-    <!-- ADMIN PANEL -->
     <div id="adminPanel" class="hidden">
+      <section class="panel" aria-labelledby="upload-title">
+        <h2 id="upload-title">Upload a photo</h2>
+        <form id="uploadForm">
+          <div class="field">
+            <label for="galleryDropdown">Gallery</label>
+            <select id="galleryDropdown" class="select"><option value="">Loading galleries</option></select>
+          </div>
+          <div class="field">
+            <label for="galleryInput">New gallery name (only if you picked "New gallery")</label>
+            <input id="galleryInput" class="input" type="text" placeholder="e.g. sandown3002025" pattern="[a-z0-9_\-]{1,64}">
+          </div>
+          <div class="field">
+            <label for="titleInput">Title (optional)</label>
+            <input id="titleInput" class="input" type="text" maxlength="200">
+          </div>
+          <div class="field">
+            <label for="fileInput">Photo</label>
+            <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required>
+          </div>
+          <button class="btn" type="submit">Upload photo</button>
+        </form>
+        <div id="previewSection" class="preview hidden">
+          <p>Uploaded.</p>
+          <img id="previewImage" alt="The photo you just uploaded">
+          <p id="imageUrl"></p>
+        </div>
+      </section>
 
-      <!-- UPLOAD CARD -->
-      <div class="max-w-xl mx-auto bg-gray-800 mt-10 p-6 rounded-xl shadow-xl">
-        <h2 class="text-2xl font-bold mb-4">Upload Image</h2>
-
-        <form id="uploadForm" class="space-y-4">
-
-          <!-- Gallery dropdown + manual gallery -->
-          <div>
-            <label class="block mb-1 font-semibold">Select Existing Gallery</label>
-            <select id="galleryDropdown"
-              class="w-full px-4 py-2 rounded-lg text-black bg-white">
-              <option value="">Loading galleries...</option>
+      <section class="panel" aria-labelledby="delete-title">
+        <h2 id="delete-title">Delete photos</h2>
+        <div class="inline-fields">
+          <div class="field">
+            <label for="deleteGalleryFilter">Gallery</label>
+            <select id="deleteGalleryFilter" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="deleteSortBy">Sort by</label>
+            <select id="deleteSortBy" class="select">
+              <option value="gallery_asc">Gallery, A to Z</option>
+              <option value="gallery_desc">Gallery, Z to A</option>
+              <option value="id_desc">Newest first</option>
+              <option value="id_asc">Oldest first</option>
             </select>
           </div>
-
-          <div class="mt-3">
-            <label class="block mb-1 font-semibold">Or Create New Gallery</label>
-            <input id="galleryInput" type="text"
-              class="w-full px-4 py-2 rounded-lg text-black"
-              placeholder="e.g. sandown3002025 (optional)">
-          </div>
-
-          <div>
-            <label class="block mb-1">Title</label>
-            <input
-              id="titleInput"
-              type="text"
-              class="w-full px-4 py-2 rounded-lg text-black"
-              placeholder="Optional"
-            />
-          </div>
-
-          <div>
-            <label class="block mb-1">Select Image</label>
-            <input id="fileInput" type="file" accept="image/*" required />
-          </div>
-
-          <button
-            class="bg-purple-600 hover:bg-purple-700 px-6 py-2 rounded-lg w-full"
-          >
-            Upload
-          </button>
-        </form>
-
-        <!-- UPLOAD PREVIEW -->
-        <div id="previewSection" class="hidden text-center mt-6">
-          <p class="text-lg font-semibold">Upload Successful!</p>
-          <img
-            id="previewImage"
-            class="mt-3 rounded-xl max-h-96 mx-auto shadow-xl"
-          />
-          <p
-            id="imageUrl"
-            class="mt-2 break-all text-purple-400 text-sm"
-          ></p>
         </div>
-      </div>
-
-      <!-- DELETE PANEL -->
-      <div class="max-w-5xl mx-auto bg-gray-800 mt-14 p-6 rounded-xl shadow-xl">
-        <h2 class="text-3xl font-bold mb-6 text-center">Delete Images</h2>
-
-        <!-- Gallery filter for delete table -->
-        <div class="flex justify-end items-center gap-3 mb-4 text-sm flex-wrap">
-          <label for="deleteGalleryFilter" class="text-gray-300">Gallery:</label>
-          <select
-            id="deleteGalleryFilter"
-            class="px-3 py-1 rounded-lg bg-gray-700 text-gray-100 border border-gray-600"
-          >
-            <!-- options filled by JS -->
-          </select>
-
-          <label for="deleteSortBy" class="text-gray-300">Sort By:</label>
-          <select
-            id="deleteSortBy"
-            class="px-3 py-1 rounded-lg bg-gray-700 text-gray-100 border border-gray-600"
-          >
-            <option value="gallery_asc">Gallery (A-Z)</option>
-            <option value="gallery_desc">Gallery (Z-A)</option>
-            <option value="id_desc">Newest First</option>
-            <option value="id_asc">Oldest First</option>
-            <option value="id_asc">ID (Lowest to Highest)</option>
-            <option value="id_desc">ID (Highest to Lowest)</option>
-          </select>
-        </div>
-
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm md:text-base">
-            <thead>
-              <tr class="border-b border-gray-700">
-                <th class="p-2">ID</th>
-                <th class="p-2">Gallery</th>
-                <th class="p-2">Title</th>
-                <th class="p-2">Preview</th>
-                <th class="p-2">Delete</th>
-              </tr>
-            </thead>
+        <div class="table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>ID</th><th>Gallery</th><th>Title</th><th>Preview</th><th><span class="visually-hidden">Delete</span></th></tr></thead>
             <tbody id="deleteTable"></tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
-  </div>
+  </main>
 
-  <!-- FOOTER -->
-  <footer class="bg-gray-800 text-center py-4 mt-10">
-    <p class="text-sm text-gray-400">
-      &copy; 2026 Stuart Clarkson Photography. Admin Panel.
-    </p>
-  </footer>
-
-  <!-- SCRIPT -->
-  <script>
-    // Makes text safe to put inside the page.
-    function esc(v) {
-      return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    }
-    /************************************************
-     * CONFIG
-     ***********************************************/
-    // Login token from the photo API, kept only for this browser tab.
-    let authToken = sessionStorage.getItem("scp_admin_token") || "";
-
-    async function apiGet(path) {
-      const res = await fetch(`${PHOTOS_API}${path}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    }
-
-    async function apiPost(path, body) {
-      const isForm = body instanceof FormData;
-      const res = await fetch(`${PHOTOS_API}${path}`, {
-        method: "POST",
-        headers: {
-          ...(isForm ? {} : { "Content-Type": "application/json" }),
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        },
-        body: isForm ? body : JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401 && path !== "/api/login") {
-        sessionStorage.removeItem("scp_admin_token");
-        authToken = "";
-      }
-      return { res, data };
-    }
-
-    // Shrinks a photo to web size (longest side 2560 px, WebP) before upload.
-    // Drawing it again also drops camera data such as GPS location.
-    async function toWebSize(file, maxSide = 2560, quality = 0.85) {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(bitmap.width * scale);
-      canvas.height = Math.round(bitmap.height * scale);
-      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((r) => canvas.toBlob(r, "image/webp", quality));
-      return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
-    }
-
-    const GALLERY_STORAGE_KEY = "scp_admin_last_gallery";
-
-    /************************************************
-     * LOAD GALLERIES INTO DROPDOWN (UPLOAD)
-     ***********************************************/
-    async function loadGalleryList() {
-      const dropdown = document.getElementById("galleryDropdown");
-      dropdown.innerHTML = `<option>Loading...</option>`;
-
-      let unique;
-      try {
-        unique = await apiGet("/api/galleries");
-      } catch (error) {
-        console.error("Error loading galleries:", error);
-        dropdown.innerHTML = `<option value="">Error loading galleries</option>`;
-        return;
-      }
-
-      if (unique.length === 0) {
-        dropdown.innerHTML = `<option value="">No galleries yet</option>`;
-        return;
-      }
-
-      dropdown.innerHTML = `<option value="">-- Select gallery --</option>`;
-
-      unique.forEach(g => {
-        dropdown.innerHTML += `<option value="${esc(g)}">${esc(g)}</option>`;
-      });
-
-      dropdown.innerHTML += `<option value="__new__">➕ Create New Gallery</option>`;
-
-      // Restore last selected gallery if it still exists
-      const lastGallery = localStorage.getItem(GALLERY_STORAGE_KEY);
-      if (lastGallery) {
-        const optionExists = Array.from(dropdown.options).some(
-          opt => opt.value === lastGallery
-        );
-        if (optionExists) {
-          dropdown.value = lastGallery;
-        }
-      }
-    }
-
-    /************************************************
-     * LOGIN HANDLER
-     ***********************************************/
-    const loginButton = document.getElementById("loginButton");
-    const passwordInput = document.getElementById("passwordInput");
-    const loginError = document.getElementById("loginError");
-    const loginSection = document.getElementById("loginSection");
-    const adminPanel = document.getElementById("adminPanel");
-
-    loginButton.addEventListener("click", doLogin);
-    passwordInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") doLogin();
-    });
-
-    async function doLogin() {
-      const pass = passwordInput.value.trim();
-
-      // Hide previous error
-      loginError.classList.add("hidden");
-
-      if (!pass) {
-        loginError.textContent = "Please enter the admin password.";
-        loginError.classList.remove("hidden");
-        return;
-      }
-
-      try {
-        const { data } = await apiPost("/api/login", { password: pass });
-
-        if (!data || !data.success || !data.token) {
-          loginError.textContent = data?.error || "Incorrect password.";
-          loginError.classList.remove("hidden");
-          return;
-        }
-
-        // Success
-        authToken = data.token;
-        sessionStorage.setItem("scp_admin_token", authToken);
-        passwordInput.value = "";
-        loginSection.classList.add("hidden");
-        adminPanel.classList.remove("hidden");
-        loginError.classList.add("hidden");
-
-        await loadGalleryList();
-        await loadDeleteTable();
-      } catch (err) {
-        console.error("Login error:", err);
-        loginError.textContent = "Network error. Please try again.";
-        loginError.classList.remove("hidden");
-      }
-    }
-
-    /************************************************
-     * UPLOAD HANDLER
-     ***********************************************/
-    const uploadForm = document.getElementById("uploadForm");
-    const galleryInput = document.getElementById("galleryInput");
-    const titleInput = document.getElementById("titleInput");
-    const fileInput = document.getElementById("fileInput");
-    const previewSection = document.getElementById("previewSection");
-    const previewImage = document.getElementById("previewImage");
-    const imageUrlEl = document.getElementById("imageUrl");
-    const galleryDropdown = document.getElementById("galleryDropdown");
-
-    uploadForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-
-      let gallery = galleryDropdown.value;
-      const manualGallery = galleryInput.value.trim();
-
-      if (gallery === "__new__" && manualGallery) {
-        gallery = manualGallery;
-      }
-
-      if (!gallery) {
-        alert("Please select a gallery or enter a new gallery name.");
-        return;
-      }
-
-      const title = titleInput.value.trim();
-      const file = fileInput.files[0];
-
-      if (!file) {
-        alert("Please choose an image.");
-        return;
-      }
-
-      const formData = new FormData();
-      formData.append("gallery", gallery);
-      formData.append("title", title);
-      let webFile;
-      try {
-        webFile = await toWebSize(file);
-      } catch (err) {
-        console.error("Resize failed:", err);
-        alert("Couldn't read that image. Try a JPEG or PNG.");
-        return;
-      }
-      formData.append("image", webFile);
-
-      try {
-        const { res, data } = await apiPost("/api/upload", formData);
-
-        if (!res.ok || !data.success) {
-          alert("Upload failed: " + (data.error || "Unknown error"));
-          return;
-        }
-
-        // Remember last gallery
-        localStorage.setItem(GALLERY_STORAGE_KEY, gallery);
-
-        // Show preview
-        previewSection.classList.remove("hidden");
-        previewImage.src = data.url;
-        imageUrlEl.textContent = data.url;
-
-        fileInput.value = "";
-        titleInput.value = "";
-
-        await loadDeleteTable();
-        await loadGalleryList();
-      } catch (err) {
-        console.error("Upload error:", err);
-        alert("Upload failed due to network error.");
-      }
-    });
-
-    /************************************************
-     * DELETE TABLE STATE
-     ***********************************************/
-    const deleteGalleryFilter = document.getElementById("deleteGalleryFilter");
-    const deleteSortBy = document.getElementById("deleteSortBy");
-    let deleteImagesCache = [];
-
-    if (deleteGalleryFilter) {
-      deleteGalleryFilter.addEventListener("change", () => {
-        renderDeleteTable();
-      });
-    }
-
-    if (deleteSortBy) {
-      deleteSortBy.addEventListener("change", () => {
-        renderDeleteTable();
-      });
-    }
-
-    function updateDeleteGalleryFilterOptions() {
-      if (!deleteGalleryFilter) return;
-
-      const prev = deleteGalleryFilter.value || "";
-
-      const galleries = [
-        ...new Set(deleteImagesCache.map((img) => img.gallery).filter(Boolean)),
-      ].sort((a, b) => a.localeCompare(b));
-
-      deleteGalleryFilter.innerHTML = "";
-
-      const optAll = document.createElement("option");
-      optAll.value = "";
-      optAll.textContent = "All Galleries";
-      deleteGalleryFilter.appendChild(optAll);
-
-      galleries.forEach((g) => {
-        const opt = document.createElement("option");
-        opt.value = g;
-        opt.textContent = g;
-        deleteGalleryFilter.appendChild(opt);
-      });
-
-      // restore previous selection if still present
-      if (prev && galleries.includes(prev)) {
-        deleteGalleryFilter.value = prev;
-      } else {
-        deleteGalleryFilter.value = "";
-      }
-    }
-
-    /************************************************
-     * LOAD DELETE TABLE (SORT BY GALLERY)
-     ***********************************************/
-    async function loadDeleteTable() {
-      console.log("Loading delete table...");
-
-      let images;
-      try {
-        images = await apiGet("/api/images");
-      } catch (error) {
-        console.error("Error loading images:", error);
-        return;
-      }
-
-      deleteImagesCache = images || [];
-      updateDeleteGalleryFilterOptions();
-      renderDeleteTable();
-    }
-
-    function renderDeleteTable() {
-      const tbody = document.getElementById("deleteTable");
-      if (!tbody) return;
-
-      let rows = deleteImagesCache;
-
-      const galleryFilterValue = deleteGalleryFilter ? deleteGalleryFilter.value : "";
-      if (galleryFilterValue) {
-        rows = rows.filter((img) => img.gallery === galleryFilterValue);
-      }
-
-      const sortValue = deleteSortBy ? deleteSortBy.value : "gallery_asc";
-      rows = [...rows].sort((a, b) => {
-        const galleryA = (a.gallery || "").toLowerCase();
-        const galleryB = (b.gallery || "").toLowerCase();
-
-        if (sortValue === "gallery_desc") {
-          return galleryB.localeCompare(galleryA) || a.id - b.id;
-        }
-        if (sortValue === "id_desc") {
-          return b.id - a.id;
-        }
-        if (sortValue === "id_asc") {
-          return a.id - b.id;
-        }
-
-        return galleryA.localeCompare(galleryB) || a.id - b.id;
-      });
-
-      tbody.innerHTML = "";
-
-      if (!rows || rows.length === 0) {
-        const emptyRow = document.createElement("tr");
-        emptyRow.innerHTML =
-          '<td colspan="5" class="p-4 text-center text-gray-400">No images found.</td>';
-        tbody.appendChild(emptyRow);
-        return;
-      }
-
-      rows.forEach((img) => {
-
-        const tr = document.createElement("tr");
-        tr.className = "border-b border-gray-700";
-
-        tr.innerHTML = `
-          <td class="p-2">${esc(img.id)}</td>
-          <td class="p-2">${esc(img.gallery)}</td>
-          <td class="p-2">${esc(img.title || "")}</td>
-          <td class="p-2">
-            <img src="${esc(img.image_url)}" class="h-16 w-auto rounded object-cover" />
-          </td>
-          <td class="p-2">
-            <button
-              class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm"
-              data-id="${esc(img.id)}"
-            >
-              Delete
-            </button>
-          </td>
-        `;
-
-        tbody.appendChild(tr);
-      });
-
-      // Wire delete buttons
-      tbody.querySelectorAll("button[data-id]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = parseInt(btn.getAttribute("data-id"), 10);
-          deleteImage(id);
-        });
-      });
-    }
-
-    /************************************************
-     * DELETE IMAGE
-     ***********************************************/
-    async function deleteImage(id) {
-      if (!confirm("Delete this image permanently?")) return;
-
-      try {
-        const { res, data } = await apiPost("/api/delete", { id });
-
-        if (!res.ok || !data.success) {
-          alert("Delete failed: " + (data.error || "Unknown error"));
-          return;
-        }
-
-        alert("Image deleted.");
-        await loadDeleteTable();
-        await loadGalleryList();
-      } catch (err) {
-        console.error("Delete error:", err);
-        alert("Network error while deleting.");
-      }
-    }
-  </script>
+  <footer class="site-footer"><p>Admin</p></footer>
 </body>
 </html>
