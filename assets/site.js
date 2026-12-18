@@ -156,6 +156,7 @@
       return;
     }
 
+    const thumbs = [];
     photos.forEach((p, i) => {
       const img = el("img", {
         src: p.grid,
@@ -170,7 +171,8 @@
       else img.addEventListener("load", () => {
         if (img.naturalWidth) li.style.setProperty("--ar", (img.naturalWidth / img.naturalHeight).toFixed(4));
       }, { once: true });
-      li.querySelector("button").addEventListener("click", () => openViewer(photos, i, e));
+      li.querySelector("button").addEventListener("click", () => openViewer(photos, i, e, thumbs));
+      thumbs.push(img);
       grid.append(li);
     });
   }
@@ -196,10 +198,13 @@
   }
 
   let viewer = null;
+  const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const EASE = "cubic-bezier(0.2, 0.7, 0.1, 1)";
+
   function buildViewer() {
     const count = el("span", { class: "viewer-count", "aria-live": "polite" });
     const close = el("button", { type: "button", class: "icon-button", "aria-label": "Close" }, icon("close"));
-    const img = el("img", { alt: "" });
+    const img = el("img", { alt: "", decoding: "async" });
     const prev = el("button", { type: "button", class: "icon-button viewer-prev", "aria-label": "Previous photo" }, icon("prev"));
     const next = el("button", { type: "button", class: "icon-button viewer-next", "aria-label": "Next photo" }, icon("next"));
     const caption = el("p", { class: "viewer-caption" });
@@ -208,31 +213,95 @@
       el("div", { class: "viewer-bar" }, count, close), stage, caption);
     document.body.append(dialog);
 
-    const state = { photos: [], i: 0, e: null };
-    function show(i) {
+    const state = { photos: [], thumbs: [], i: 0, e: null, closing: false };
+
+    // Shows the small grid copy at once (already loaded), then swaps in the sharp one.
+    function setPhoto(p) {
+      img.src = p.grid || p.full;
+      if (p.full && p.full !== p.grid) {
+        const hi = new Image();
+        hi.decoding = "async";
+        hi.onload = () => { if (state.photos[state.i] === p) img.src = p.full; };
+        hi.src = p.full;
+      }
+    }
+
+    function show(i, dir = 0) {
       const n = state.photos.length;
       state.i = (i + n) % n;
       const p = state.photos[state.i];
-      img.src = p.full;
+      setPhoto(p);
       img.alt = p.title || `${state.e.title}, photo ${state.i + 1} of ${n}`;
       count.textContent = `${state.i + 1} / ${n}`;
       caption.textContent = p.title || "";
       prev.hidden = next.hidden = n < 2;
+      if (dir && !calm()) {
+        img.animate(
+          [{ opacity: 0, transform: `translateX(${dir * 48}px)` }, { opacity: 1, transform: "none" }],
+          { duration: 280, easing: EASE }
+        );
+      }
       // Fetch the neighbours so moving on feels instant.
       [1, -1].forEach((d) => { const q = state.photos[(state.i + d + n) % n]; if (q) new Image().src = q.full; });
     }
-    close.addEventListener("click", () => dialog.close());
-    prev.addEventListener("click", () => show(state.i - 1));
-    next.addEventListener("click", () => show(state.i + 1));
+
+    // Works out the move that makes the big photo sit exactly over its thumbnail.
+    function fromThumb() {
+      const t = state.thumbs[state.i];
+      if (!t) return null;
+      const a = t.getBoundingClientRect();
+      const b = img.getBoundingClientRect();
+      if (!a.width || !b.width || a.bottom < 0 || a.top > window.innerHeight) return null;
+      const sx = a.width / b.width;
+      const sy = a.height / b.height;
+      const dx = a.left + a.width / 2 - (b.left + b.width / 2);
+      const dy = a.top + a.height / 2 - (b.top + b.height / 2);
+      return `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+    }
+
+    function zoomIn() {
+      if (calm()) return;
+      const from = fromThumb();
+      const dur = 380;
+      dialog.animate([{ backgroundColor: "rgba(20, 21, 23, 0)" }, { backgroundColor: "rgba(20, 21, 23, 0.97)" }], { duration: dur, easing: "ease-out" });
+      if (from) {
+        img.animate([{ transform: from }, { transform: "none" }], { duration: dur, easing: EASE });
+      } else {
+        img.animate([{ opacity: 0, transform: "scale(0.94)" }, { opacity: 1, transform: "none" }], { duration: dur, easing: EASE });
+      }
+      [prev, next, close, count, caption].forEach((n) =>
+        n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 140, easing: "ease-out", fill: "backwards" }));
+    }
+
+    function shut() {
+      if (state.closing || !dialog.open) return;
+      if (calm()) { dialog.close(); return; }
+      state.closing = true;
+      const to = fromThumb();
+      const dur = 300;
+      [prev, next, close, count, caption].forEach((n) => n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" }));
+      dialog.animate([{ backgroundColor: "rgba(20, 21, 23, 0.97)" }, { backgroundColor: "rgba(20, 21, 23, 0)" }], { duration: dur, easing: "ease-in", fill: "forwards" });
+      const anim = to
+        ? img.animate([{ transform: "none" }, { transform: to }], { duration: dur, easing: EASE, fill: "forwards" })
+        : img.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.94)" }], { duration: dur, easing: EASE, fill: "forwards" });
+      anim.onfinish = () => dialog.close();
+    }
+
+    close.addEventListener("click", shut);
+    prev.addEventListener("click", () => show(state.i - 1, -1));
+    next.addEventListener("click", () => show(state.i + 1, 1));
+    dialog.addEventListener("cancel", (ev) => { ev.preventDefault(); shut(); });
     dialog.addEventListener("keydown", (ev) => {
-      if (ev.key === "ArrowLeft") show(state.i - 1);
-      if (ev.key === "ArrowRight") show(state.i + 1);
+      if (ev.key === "ArrowLeft") show(state.i - 1, -1);
+      if (ev.key === "ArrowRight") show(state.i + 1, 1);
     });
-    dialog.addEventListener("click", (ev) => { if (ev.target === stage) dialog.close(); });
+    dialog.addEventListener("click", (ev) => { if (ev.target === stage) shut(); });
     dialog.addEventListener("close", () => {
+      state.closing = false;
+      dialog.getAnimations({ subtree: true }).forEach((a) => a.cancel());
       document.documentElement.style.removeProperty("overflow");
       img.removeAttribute("src");
-      if (state.opener) state.opener.focus();
+      if (state.opener) state.opener.focus({ preventScroll: true });
     });
 
     // Swipe left or right on touch screens.
@@ -242,25 +311,29 @@
       if (x0 === null) return;
       const dx = ev.clientX - x0;
       x0 = null;
-      if (Math.abs(dx) > 50) show(state.i + (dx < 0 ? 1 : -1));
+      if (Math.abs(dx) > 50) show(state.i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
     });
 
     return {
-      open(photos, i, e) {
+      open(photos, i, e, thumbs) {
         state.photos = photos;
+        state.thumbs = thumbs || [];
         state.e = e;
         state.opener = document.activeElement;
         show(i);
         document.documentElement.style.setProperty("overflow", "hidden");
         dialog.showModal();
-        close.focus();
+        close.focus({ preventScroll: true });
+        const go = () => requestAnimationFrame(zoomIn);
+        if (img.complete && img.naturalWidth) go();
+        else img.addEventListener("load", go, { once: true });
       },
     };
   }
 
-  function openViewer(photos, i, e) {
+  function openViewer(photos, i, e, thumbs) {
     if (!viewer) viewer = buildViewer();
-    viewer.open(photos, i, e);
+    viewer.open(photos, i, e, thumbs);
   }
 
   document.addEventListener("DOMContentLoaded", () => {

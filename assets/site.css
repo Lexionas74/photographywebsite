@@ -262,10 +262,12 @@ h2 { font-size: var(--step-2); }
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: opacity 0.3s ease, filter 0.3s ease;
+  transition: opacity 0.3s ease, filter 0.3s ease, transform 0.6s var(--ease-out);
 }
 
-.event a:hover .event-cover img { filter: brightness(1.08); }
+.event a { transition: transform 0.2s var(--ease-out); }
+.event a:hover .event-cover img { filter: brightness(1.08); transform: scale(1.04); }
+.event a:active { transform: scale(0.985); }
 
 .event-title {
   display: block;
@@ -321,7 +323,9 @@ h2 { font-size: var(--step-2); }
   cursor: pointer;
 }
 
+.year-switch button { transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s var(--ease-out); }
 .year-switch button:hover { background: var(--pitwall); }
+.year-switch button:active { transform: scale(0.94); }
 
 .year-switch button[aria-pressed="true"] {
   background: var(--sector);
@@ -331,6 +335,8 @@ h2 { font-size: var(--step-2); }
 .year-group { padding-top: clamp(2rem, 5vw, 3.5rem); }
 .section[data-portfolio] { padding-top: 0; }
 .year-group[hidden] { display: none; }
+.year-group:not([hidden]) { animation: rise-in 0.4s var(--ease-out); }
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } }
 
 .year-group > h2 {
   display: flex;
@@ -412,7 +418,10 @@ h2 { font-size: var(--step-2); }
   transition: filter 0.25s ease;
 }
 
-.photo-grid button:hover img { filter: brightness(1.1); }
+.photo-grid button { overflow: hidden; transition: transform 0.2s var(--ease-out); }
+.photo-grid img { transition: filter 0.25s ease, transform 0.5s var(--ease-out); }
+.photo-grid button:hover img { filter: brightness(1.1); transform: scale(1.03); }
+.photo-grid button:active { transform: scale(0.98); }
 
 .gallery-status {
   width: var(--page);
@@ -442,15 +451,14 @@ h2 { font-size: var(--step-2); }
   color: var(--kerb);
 }
 
-.viewer::backdrop { background: rgba(20, 21, 23, 0.9); }
+.viewer::backdrop { background: transparent; }
 
 .viewer[open] {
   display: grid;
   grid-template-rows: auto 1fr auto;
-  animation: viewer-in 0.2s ease-out;
 }
 
-@keyframes viewer-in { from { opacity: 0; } }
+.viewer-stage img { transform-origin: center; will-change: transform; }
 
 .viewer-bar {
   display: flex;
@@ -505,7 +513,12 @@ h2 { font-size: var(--step-2); }
   cursor: pointer;
 }
 
+.icon-button {
+  transition: transform 0.18s var(--ease-out), border-color 0.18s ease, background-color 0.18s ease;
+}
 .icon-button:hover { border-color: var(--kerb); }
+.icon-button:active { transform: scale(0.9); }
+.viewer-prev:active, .viewer-next:active { transform: translateY(-50%) scale(0.9); }
 .icon-button svg { width: 1.25rem; height: 1.25rem; }
 
 .viewer-prev,
@@ -590,63 +603,6 @@ h2 { font-size: var(--step-2); }
 
 .site-footer ul { display: flex; gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
 .site-footer p { margin: 0; }
-
-/* ---------- Admin ---------- */
-
-.admin-wrap { width: min(60rem, 100% - 2 * var(--gutter)); margin-inline: auto; }
-
-.panel {
-  margin-top: 2rem;
-  padding: clamp(1.25rem, 3vw, 2rem);
-  background: var(--pitwall);
-}
-
-.panel h2 { margin-bottom: 1.25rem; font-size: var(--step-1); }
-
-.field { display: grid; gap: 0.35rem; margin-bottom: 1rem; }
-.field label { font-size: var(--step--1); color: var(--concrete); }
-
-.input,
-.select {
-  width: 100%;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--line);
-  background: var(--asphalt);
-  color: var(--kerb);
-  font: inherit;
-}
-
-.inline-fields { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: end; margin-bottom: 1rem; }
-.inline-fields .field { margin: 0; }
-
-.btn {
-  display: inline-block;
-  padding: 0.65rem 1.25rem;
-  border: 1px solid var(--sector);
-  background: var(--sector);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn:hover { background: #a347f0; }
-
-.btn-quiet { background: transparent; border-color: var(--line); color: var(--kerb); }
-.btn-quiet:hover { background: var(--asphalt); border-color: #e0605a; color: #ffb3ae; }
-
-.error { color: #ffb3ae; margin: 0.75rem 0 0; }
-
-.table-scroll { overflow-x: auto; }
-
-.admin-table { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
-.admin-table th,
-.admin-table td { padding: 0.5rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.admin-table th { color: var(--concrete); font-weight: 500; }
-.admin-table img { height: 4rem; width: auto; }
-
-.preview img { max-height: 24rem; margin: 1rem auto 0; }
-.preview p { overflow-wrap: anywhere; color: var(--concrete); font-size: var(--step--1); }
 
 [hidden] { display: none !important; }
 

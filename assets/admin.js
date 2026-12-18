@@ -1,377 +1,515 @@
-// Admin page: log in, upload photos to the R2 photo API, delete photos.
-// Kept in its own file so the page can block every inline script.
+// Admin page: log in, upload photos to the R2 photo API, remove photos.
+// No inline scripts, and page text is only ever set with textContent.
 "use strict";
-    // Makes text safe to put inside the page.
-function esc(v) {
-  return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-/************************************************
- * CONFIG
- ***********************************************/
-// Login token from the photo API, kept only for this browser tab.
-let authToken = sessionStorage.getItem("scp_admin_token") || "";
 
-async function apiGet(path) {
-  const res = await fetch(`${PHOTOS_API}${path}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
+(() => {
+  const TOKEN_KEY = "scp_admin_token";
+  const GALLERY_KEY = "scp_admin_last_gallery";
+  const GALLERY_RE = /^[a-z0-9_-]{1,64}$/;
+  const NEW = "__new__";
+  const $ = (id) => document.getElementById(id);
 
-async function apiPost(path, body) {
-  const isForm = body instanceof FormData;
-  const res = await fetch(`${PHOTOS_API}${path}`, {
-    method: "POST",
-    headers: {
-      ...(isForm ? {} : { "Content-Type": "application/json" }),
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-    },
-    body: isForm ? body : JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && path !== "/api/login") {
-    sessionStorage.removeItem("scp_admin_token");
-    authToken = "";
-  }
-  return { res, data };
-}
+  let token = sessionStorage.getItem(TOKEN_KEY) || "";
+  let images = [];
+  let filter = "";
 
-// Shrinks a photo to web size (longest side 2560 px, WebP) before upload.
-// Drawing it again also drops camera data such as GPS location.
-async function toWebSize(file, maxSide = 2560, quality = 0.85) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((r) => canvas.toBlob(r, "image/webp", quality));
-  return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
-}
+  /* ---------- Small helpers ---------- */
 
-const GALLERY_STORAGE_KEY = "scp_admin_last_gallery";
-
-/************************************************
- * LOAD GALLERIES INTO DROPDOWN (UPLOAD)
- ***********************************************/
-async function loadGalleryList() {
-  const dropdown = document.getElementById("galleryDropdown");
-  dropdown.innerHTML = `<option>Loading...</option>`;
-
-  let unique;
-  try {
-    unique = await apiGet("/api/galleries");
-  } catch (error) {
-    console.error("Error loading galleries:", error);
-    dropdown.innerHTML = `<option value="">Error loading galleries</option>`;
-    return;
-  }
-
-  if (unique.length === 0) {
-    dropdown.innerHTML = `<option value="">No galleries yet</option>`;
-    return;
-  }
-
-  dropdown.innerHTML = `<option value="">-- Select gallery --</option>`;
-
-  unique.forEach(g => {
-    dropdown.innerHTML += `<option value="${esc(g)}">${esc(g)}</option>`;
-  });
-
-  dropdown.innerHTML += `<option value="__new__">New gallery (type the name below)</option>`;
-
-  // Restore last selected gallery if it still exists
-  const lastGallery = localStorage.getItem(GALLERY_STORAGE_KEY);
-  if (lastGallery) {
-    const optionExists = Array.from(dropdown.options).some(
-      opt => opt.value === lastGallery
-    );
-    if (optionExists) {
-      dropdown.value = lastGallery;
+  function el(tag, attrs = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else n.setAttribute(k, v === true ? "" : v);
     }
-  }
-}
-
-/************************************************
- * LOGIN HANDLER
- ***********************************************/
-const loginButton = document.getElementById("loginButton");
-const passwordInput = document.getElementById("passwordInput");
-const loginError = document.getElementById("loginError");
-const loginSection = document.getElementById("loginSection");
-const adminPanel = document.getElementById("adminPanel");
-
-loginButton.addEventListener("click", doLogin);
-passwordInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") doLogin();
-});
-
-async function doLogin() {
-  const pass = passwordInput.value.trim();
-
-  // Hide previous error
-  loginError.classList.add("hidden");
-
-  if (!pass) {
-    loginError.textContent = "Please enter the admin password.";
-    loginError.classList.remove("hidden");
-    return;
+    kids.flat().forEach((c) => c != null && n.append(c));
+    return n;
   }
 
-  try {
-    const { data } = await apiPost("/api/login", { password: pass });
-
-    if (!data || !data.success || !data.token) {
-      loginError.textContent = data?.error || "Incorrect password.";
-      loginError.classList.remove("hidden");
-      return;
-    }
-
-    // Success
-    authToken = data.token;
-    sessionStorage.setItem("scp_admin_token", authToken);
-    passwordInput.value = "";
-    loginSection.classList.add("hidden");
-    adminPanel.classList.remove("hidden");
-    loginError.classList.add("hidden");
-
-    await loadGalleryList();
-    await loadDeleteTable();
-  } catch (err) {
-    console.error("Login error:", err);
-    loginError.textContent = "Network error. Please try again.";
-    loginError.classList.remove("hidden");
-  }
-}
-
-/************************************************
- * UPLOAD HANDLER
- ***********************************************/
-const uploadForm = document.getElementById("uploadForm");
-const galleryInput = document.getElementById("galleryInput");
-const titleInput = document.getElementById("titleInput");
-const fileInput = document.getElementById("fileInput");
-const previewSection = document.getElementById("previewSection");
-const previewImage = document.getElementById("previewImage");
-const imageUrlEl = document.getElementById("imageUrl");
-const galleryDropdown = document.getElementById("galleryDropdown");
-
-uploadForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-
-  let gallery = galleryDropdown.value;
-  const manualGallery = galleryInput.value.trim();
-
-  if (gallery === "__new__" && manualGallery) {
-    gallery = manualGallery;
+  const ICONS = { x: "M6 6l12 12M18 6L6 18", bin: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" };
+  function icon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", ICONS[name]);
+    p.setAttribute("fill", "none");
+    p.setAttribute("stroke", "currentColor");
+    p.setAttribute("stroke-width", "1.75");
+    p.setAttribute("stroke-linecap", "round");
+    svg.append(p);
+    return svg;
   }
 
-  if (!gallery) {
-    alert("Please select a gallery or enter a new gallery name.");
-    return;
+  function leave(node, done) {
+    node.classList.add("is-leaving");
+    const finish = () => { node.remove(); if (done) done(); };
+    node.addEventListener("animationend", finish, { once: true });
+    setTimeout(finish, 450); // in case animations are switched off
   }
 
-  const title = titleInput.value.trim();
-  const file = fileInput.files[0];
-
-  if (!file) {
-    alert("Please choose an image.");
-    return;
+  function toast(text, kind = "") {
+    const t = el("div", { class: `toast ${kind ? "is-" + kind : ""}`, text });
+    $("toasts").append(t);
+    setTimeout(() => leave(t), kind === "error" ? 6000 : 3500);
   }
 
-  const formData = new FormData();
-  formData.append("gallery", gallery);
-  formData.append("title", title);
-  let webFile;
-  try {
-    webFile = await toWebSize(file);
-  } catch (err) {
-    console.error("Resize failed:", err);
-    alert("Couldn't read that image. Try a JPEG or PNG.");
-    return;
-  }
-  formData.append("image", webFile);
+  function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 
-  try {
-    const { res, data } = await apiPost("/api/upload", formData);
+  /* ---------- Talking to the photo API ---------- */
 
-    if (!res.ok || !data.success) {
-      alert("Upload failed: " + (data.error || "Unknown error"));
-      return;
-    }
+  function authHeaders() { return token ? { Authorization: `Bearer ${token}` } : {}; }
 
-    // Remember last gallery
-    localStorage.setItem(GALLERY_STORAGE_KEY, gallery);
-
-    // Show preview
-    previewSection.classList.remove("hidden");
-    previewImage.src = data.url;
-    imageUrlEl.textContent = data.url;
-
-    fileInput.value = "";
-    titleInput.value = "";
-
-    await loadDeleteTable();
-    await loadGalleryList();
-  } catch (err) {
-    console.error("Upload error:", err);
-    alert("Upload failed due to network error.");
-  }
-});
-
-/************************************************
- * DELETE TABLE STATE
- ***********************************************/
-const deleteGalleryFilter = document.getElementById("deleteGalleryFilter");
-const deleteSortBy = document.getElementById("deleteSortBy");
-let deleteImagesCache = [];
-
-if (deleteGalleryFilter) {
-  deleteGalleryFilter.addEventListener("change", () => {
-    renderDeleteTable();
-  });
-}
-
-if (deleteSortBy) {
-  deleteSortBy.addEventListener("change", () => {
-    renderDeleteTable();
-  });
-}
-
-function updateDeleteGalleryFilterOptions() {
-  if (!deleteGalleryFilter) return;
-
-  const prev = deleteGalleryFilter.value || "";
-
-  const galleries = [
-    ...new Set(deleteImagesCache.map((img) => img.gallery).filter(Boolean)),
-  ].sort((a, b) => a.localeCompare(b));
-
-  deleteGalleryFilter.innerHTML = "";
-
-  const optAll = document.createElement("option");
-  optAll.value = "";
-  optAll.textContent = "All Galleries";
-  deleteGalleryFilter.appendChild(optAll);
-
-  galleries.forEach((g) => {
-    const opt = document.createElement("option");
-    opt.value = g;
-    opt.textContent = g;
-    deleteGalleryFilter.appendChild(opt);
-  });
-
-  // restore previous selection if still present
-  if (prev && galleries.includes(prev)) {
-    deleteGalleryFilter.value = prev;
-  } else {
-    deleteGalleryFilter.value = "";
-  }
-}
-
-/************************************************
- * LOAD DELETE TABLE (SORT BY GALLERY)
- ***********************************************/
-async function loadDeleteTable() {
-  
-  let images;
-  try {
-    images = await apiGet("/api/images");
-  } catch (error) {
-    console.error("Error loading images:", error);
-    return;
+  function signedOut(message) {
+    token = "";
+    sessionStorage.removeItem(TOKEN_KEY);
+    showLogin(message);
   }
 
-  deleteImagesCache = images || [];
-  updateDeleteGalleryFilterOptions();
-  renderDeleteTable();
-}
-
-function renderDeleteTable() {
-  const tbody = document.getElementById("deleteTable");
-  if (!tbody) return;
-
-  let rows = deleteImagesCache;
-
-  const galleryFilterValue = deleteGalleryFilter ? deleteGalleryFilter.value : "";
-  if (galleryFilterValue) {
-    rows = rows.filter((img) => img.gallery === galleryFilterValue);
+  async function getJSON(path) {
+    const res = await fetch(`${PHOTOS_API}${path}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
   }
 
-  const sortValue = deleteSortBy ? deleteSortBy.value : "gallery_asc";
-  rows = [...rows].sort((a, b) => {
-    const galleryA = (a.gallery || "").toLowerCase();
-    const galleryB = (b.gallery || "").toLowerCase();
-
-    if (sortValue === "gallery_desc") {
-      return galleryB.localeCompare(galleryA) || a.id - b.id;
-    }
-    if (sortValue === "id_desc") {
-      return b.id - a.id;
-    }
-    if (sortValue === "id_asc") {
-      return a.id - b.id;
-    }
-
-    return galleryA.localeCompare(galleryB) || a.id - b.id;
-  });
-
-  tbody.innerHTML = "";
-
-  if (!rows || rows.length === 0) {
-    const emptyRow = document.createElement("tr");
-    emptyRow.innerHTML = '<td colspan="5">No images found.</td>';
-    tbody.appendChild(emptyRow);
-    return;
-  }
-
-  rows.forEach((img) => {
-
-    const tr = document.createElement("tr");
-    
-    tr.innerHTML = `
-      <td>${esc(img.id)}</td>
-      <td>${esc(img.gallery)}</td>
-      <td>${esc(img.title || "")}</td>
-      <td>
-        <img src="${esc(img.image_url)}" alt="" loading="lazy" />
-      </td>
-      <td>
-        <button type="button" class="btn btn-quiet" data-id="${esc(img.id)}">Delete</button>
-      </td>
-    `;
-
-    tbody.appendChild(tr);
-  });
-
-  // Wire delete buttons
-  tbody.querySelectorAll("button[data-id]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = parseInt(btn.getAttribute("data-id"), 10);
-      deleteImage(id);
+  async function postJSON(path, body) {
+    const res = await fetch(`${PHOTOS_API}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify(body),
     });
-  });
-}
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && path !== "/api/login") signedOut("Your session ended. Please log in again.");
+    return { res, data };
+  }
 
-/************************************************
- * DELETE IMAGE
- ***********************************************/
-async function deleteImage(id) {
-  if (!confirm("Delete this image permanently?")) return;
+  // Upload with a progress callback (fetch can't report upload progress).
+  function uploadForm(form, onProgress) {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${PHOTOS_API}/api/upload`);
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.responseType = "json";
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      xhr.onload = () => {
+        if (xhr.status === 401) signedOut("Your session ended. Please log in again.");
+        resolve({ ok: xhr.status >= 200 && xhr.status < 300, data: xhr.response || {} });
+      };
+      xhr.onerror = () => resolve({ ok: false, data: { error: "Network error" } });
+      xhr.send(form);
+    });
+  }
 
+  // The token says when it runs out, so a fresh tab can skip the login.
+  function tokenStillGood(t) {
+    try {
+      const part = t.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+      const { exp } = JSON.parse(atob(part + "===".slice((part.length + 3) % 4)));
+      return typeof exp === "number" && exp - Date.now() > 60 * 1000;
+    } catch { return false; }
+  }
+
+  /* ---------- Resizing, off the main page where possible ---------- */
+
+  let worker = null;
+  let jobId = 0;
+  const jobs = new Map();
   try {
-    const { res, data } = await apiPost("/api/delete", { id });
+    if (typeof OffscreenCanvas !== "undefined") {
+      worker = new Worker("/assets/resize-worker.js");
+      worker.onmessage = (ev) => {
+        const job = jobs.get(ev.data.id);
+        if (!job) return;
+        jobs.delete(ev.data.id);
+        ev.data.ok ? job.resolve(ev.data.blob) : job.reject(new Error(ev.data.error));
+      };
+      worker.onerror = () => { worker = null; };
+    }
+  } catch { worker = null; }
 
-    if (!res.ok || !data.success) {
-      alert("Delete failed: " + (data.error || "Unknown error"));
-      return;
+  async function resizeOnPage(file, maxSide, quality) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bitmap.width * scale));
+    c.height = Math.max(1, Math.round(bitmap.height * scale));
+    c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+    let blob = await new Promise((r) => c.toBlob(r, "image/webp", quality));
+    if (!blob || blob.type !== "image/webp") blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+    return blob;
+  }
+
+  function resize(file, maxSide, quality = 0.85) {
+    if (!worker) return resizeOnPage(file, maxSide, quality);
+    return new Promise((resolve, reject) => {
+      const id = ++jobId;
+      jobs.set(id, { resolve, reject });
+      worker.postMessage({ id, file, maxSide, quality });
+    }).catch(() => resizeOnPage(file, maxSide, quality));
+  }
+
+  /* ---------- Login ---------- */
+
+  const loginSection = $("loginSection");
+  const loginForm = $("loginForm");
+  const loginError = $("loginError");
+  const loginButton = $("loginButton");
+  const passwordInput = $("passwordInput");
+  const panel = $("adminPanel");
+  const logoutButton = $("logoutButton");
+
+  function showLogin(message) {
+    panel.hidden = true;
+    logoutButton.hidden = true;
+    loginSection.hidden = false;
+    loginError.hidden = !message;
+    loginError.textContent = message || "";
+    passwordInput.focus();
+  }
+
+  function showPanel() {
+    loginSection.hidden = true;
+    panel.hidden = false;
+    logoutButton.hidden = false;
+    loadLibrary();
+  }
+
+  function loginFailed(message) {
+    loginError.textContent = message;
+    loginError.hidden = false;
+    const card = loginForm;
+    card.classList.remove("shake");
+    void card.offsetWidth; // restart the shake
+    card.classList.add("shake");
+    passwordInput.select();
+  }
+
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = passwordInput.value;
+    if (!password.trim()) { loginFailed("Enter the admin password."); return; }
+    loginButton.classList.add("is-busy");
+    loginError.hidden = true;
+    try {
+      const { res, data } = await postJSON("/api/login", { password });
+      if (!res.ok || !data.success || !data.token) { loginFailed(data.error || "Incorrect password."); return; }
+      token = data.token;
+      sessionStorage.setItem(TOKEN_KEY, token);
+      passwordInput.value = "";
+      showPanel();
+    } catch {
+      loginFailed("Couldn't reach the photo server. Check your connection and try again.");
+    } finally {
+      loginButton.classList.remove("is-busy");
+    }
+  });
+
+  logoutButton.addEventListener("click", () => {
+    token = "";
+    sessionStorage.removeItem(TOKEN_KEY);
+    showLogin("");
+  });
+
+  /* ---------- Gallery picker ---------- */
+
+  const galleryDropdown = $("galleryDropdown");
+  const galleryInput = $("galleryInput");
+  const newGalleryField = $("newGalleryField");
+
+  function galleryNames() {
+    return [...new Set(images.map((i) => i.gallery).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  }
+
+  function fillGalleryDropdown() {
+    const keep = galleryDropdown.value || localStorage.getItem(GALLERY_KEY) || "";
+    const names = galleryNames();
+    galleryDropdown.replaceChildren(
+      el("option", { value: "", text: names.length ? "Choose a gallery" : "No galleries yet" }),
+      ...names.map((g) => el("option", { value: g, text: `${g} (${images.filter((i) => i.gallery === g).length})` })),
+      el("option", { value: NEW, text: "New gallery" })
+    );
+    if ([...galleryDropdown.options].some((o) => o.value === keep)) galleryDropdown.value = keep;
+    newGalleryField.hidden = galleryDropdown.value !== NEW;
+  }
+
+  galleryDropdown.addEventListener("change", () => {
+    newGalleryField.hidden = galleryDropdown.value !== NEW;
+    if (!newGalleryField.hidden) galleryInput.focus();
+  });
+
+  galleryInput.addEventListener("input", () => {
+    const v = galleryInput.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "");
+    if (v !== galleryInput.value) galleryInput.value = v;
+  });
+
+  function chosenGallery() {
+    return galleryDropdown.value === NEW ? galleryInput.value.trim() : galleryDropdown.value;
+  }
+
+  /* ---------- Upload queue ---------- */
+
+  const dropZone = $("dropZone");
+  const fileInput = $("fileInput");
+  const queueEl = $("queue");
+  const queueActions = $("queueActions");
+  const uploadButton = $("uploadButton");
+  const clearButton = $("clearQueueButton");
+  const summary = $("queueSummary");
+  const OK_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
+  let queue = [];
+  let running = false;
+  const run = { done: 0, total: 0 };
+
+  function setState(item, state, text, progress) {
+    item.state = state;
+    item.node.dataset.state = state;
+    item.stateEl.textContent = text;
+    if (progress != null) item.bar.style.setProperty("--p", String(progress));
+  }
+
+  function refreshQueueUi() {
+    const waiting = queue.filter((q) => q.state === "waiting" || q.state === "failed");
+    queueActions.hidden = queue.length === 0;
+    uploadButton.disabled = running || waiting.length === 0;
+    uploadButton.textContent = waiting.length ? `Upload ${plural(waiting.length, "photo")}` : "Upload";
+    clearButton.disabled = running;
+    summary.textContent = running ? `Uploading ${Math.min(run.done + 1, run.total)} of ${run.total}` : "";
+  }
+
+  function addFiles(files) {
+    const list = [...files];
+    const bad = list.filter((f) => !OK_TYPES.includes(f.type));
+    if (bad.length) toast(`${plural(bad.length, "file")} skipped. Only JPEG, PNG, WebP or AVIF photos can be uploaded.`, "error");
+    list.filter((f) => OK_TYPES.includes(f.type)).forEach((file) => {
+      const thumb = el("img", { class: "queue-thumb", alt: "" });
+      const title = el("input", { class: "input", type: "text", maxlength: "200", placeholder: "Title (optional)", "aria-label": `Title for ${file.name}` });
+      const bar = el("span");
+      const stateEl = el("span", { class: "queue-state", text: "Ready" });
+      const remove = el("button", { type: "button", class: "icon-btn", "aria-label": `Remove ${file.name}` }, icon("x"));
+      const node = el("li", { class: "queue-item", "data-state": "waiting" },
+        thumb,
+        el("div", { class: "queue-main" }, el("span", { class: "queue-name", text: file.name }), title, el("div", { class: "queue-progress" }, bar)),
+        el("div", { class: "queue-side" }, stateEl, remove));
+      const item = { file, node, title, bar, stateEl, state: "waiting" };
+      remove.addEventListener("click", () => {
+        if (running && item.state === "uploading") return;
+        queue = queue.filter((q) => q !== item);
+        leave(node, refreshQueueUi);
+        if (thumb.src) URL.revokeObjectURL(thumb.src);
+      });
+      queue.push(item);
+      queueEl.append(node);
+      // A small preview, made off the main page so big photos don't stall it.
+      resize(file, 240, 0.7).then((b) => { thumb.src = URL.createObjectURL(b); }).catch(() => {});
+    });
+    refreshQueueUi();
+  }
+
+  fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
+
+  ["dragenter", "dragover"].forEach((t) => dropZone.addEventListener(t, (e) => {
+    e.preventDefault();
+    dropZone.classList.add("is-over");
+  }));
+  ["dragleave", "drop"].forEach((t) => dropZone.addEventListener(t, (e) => {
+    e.preventDefault();
+    if (t === "dragleave" && dropZone.contains(e.relatedTarget)) return;
+    dropZone.classList.remove("is-over");
+  }));
+  dropZone.addEventListener("drop", (e) => { if (e.dataTransfer) addFiles(e.dataTransfer.files); });
+  // Stop a photo dropped next to the box from opening in the tab.
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
+
+  clearButton.addEventListener("click", () => {
+    queue.forEach((q) => { leave(q.node); const t = q.node.querySelector("img"); if (t && t.src) URL.revokeObjectURL(t.src); });
+    queue = [];
+    refreshQueueUi();
+  });
+
+  uploadButton.addEventListener("click", async () => {
+    const gallery = chosenGallery();
+    if (!gallery) { toast("Choose a gallery first.", "error"); galleryDropdown.focus(); return; }
+    if (!GALLERY_RE.test(gallery)) { toast("Gallery names can only use a to z, 0 to 9, - and _.", "error"); galleryInput.focus(); return; }
+
+    running = true;
+    uploadButton.classList.add("is-busy");
+    run.done = 0;
+    run.total = queue.filter((q) => q.state !== "done").length;
+    refreshQueueUi();
+    let okCount = 0;
+    let failCount = 0;
+
+    // One at a time: the photo list on the server is rewritten on every upload.
+    for (const item of queue) {
+      if (item.state === "done") continue;
+      if (!token) break;
+      try {
+        setState(item, "resizing", "Preparing", 0.05);
+        const blob = await resize(item.file, 2560, 0.85);
+        const ext = blob.type === "image/webp" ? "webp" : "jpg";
+        const form = new FormData();
+        form.append("gallery", gallery);
+        form.append("title", item.title.value.trim());
+        form.append("image", new File([blob], item.file.name.replace(/\.[^.]+$/, "") + "." + ext, { type: blob.type }));
+        setState(item, "uploading", "Uploading", 0.1);
+        const { ok, data } = await uploadForm(form, (p) => setState(item, "uploading", `${Math.round(p * 100)}%`, 0.1 + p * 0.85));
+        if (!ok || !data.success) throw new Error(data.error || "Upload failed");
+        setState(item, "done", "Uploaded", 1);
+        item.title.disabled = true;
+        okCount++;
+        const entry = data.image || { id: Date.now(), gallery, title: item.title.value.trim(), image_url: data.url };
+        if (!entry.image_url) entry.image_url = data.url;
+        images.push(entry);
+        addedIds.add(entry.id);
+        run.done++;
+        refreshQueueUi();
+      } catch (err) {
+        failCount++;
+        setState(item, "failed", "Failed", 1);
+        item.stateEl.title = String(err.message || err);
+        run.done++;
+      }
     }
 
-    alert("Image deleted.");
-    await loadDeleteTable();
-    await loadGalleryList();
-  } catch (err) {
-    console.error("Delete error:", err);
-    alert("Network error while deleting.");
+    running = false;
+    uploadButton.classList.remove("is-busy");
+    localStorage.setItem(GALLERY_KEY, gallery);
+    if (galleryDropdown.value === NEW && okCount) { galleryInput.value = ""; }
+    fillGalleryDropdown();
+    if (okCount) galleryDropdown.value = gallery;
+    newGalleryField.hidden = galleryDropdown.value !== NEW;
+    renderChips();
+    renderLibrary();
+    refreshQueueUi();
+    if (okCount) toast(`${plural(okCount, "photo")} added to ${gallery}.`, "good");
+    if (failCount) toast(`${plural(failCount, "photo")} didn't upload. Hover "Failed" for the reason, then press Upload to try again.`, "error");
+    // Clear finished rows after a moment so the list stays tidy.
+    setTimeout(() => {
+      queue.filter((q) => q.state === "done").forEach((q) => leave(q.node));
+      queue = queue.filter((q) => q.state !== "done");
+      refreshQueueUi();
+    }, 2500);
+  });
+
+  /* ---------- Library ---------- */
+
+  const library = $("library");
+  const libraryEmpty = $("libraryEmpty");
+  const libraryCount = $("libraryCount");
+  const chips = $("galleryChips");
+  const searchInput = $("searchInput");
+  const sortSelect = $("deleteSortBy");
+  const addedIds = new Set();
+
+  function skeleton(n = 8) {
+    library.replaceChildren(...Array.from({ length: n }, () => el("li", { class: "tile-skeleton", "aria-hidden": "true" })));
   }
-}
-  
+
+  async function loadLibrary() {
+    skeleton();
+    try {
+      images = await getJSON("/api/images");
+    } catch {
+      library.replaceChildren();
+      toast("Couldn't load your photos. Refresh the page to try again.", "error");
+      return;
+    }
+    fillGalleryDropdown();
+    renderChips();
+    renderLibrary();
+  }
+
+  function renderChips() {
+    const names = galleryNames();
+    if (filter && !names.includes(filter)) filter = "";
+    const make = (value, label, n) => {
+      const b = el("button", { type: "button", class: "chip", "aria-pressed": String(filter === value) }, label, el("span", { text: String(n) }));
+      b.addEventListener("click", () => {
+        filter = value;
+        chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === b)));
+        renderLibrary();
+      });
+      return b;
+    };
+    chips.replaceChildren(make("", "All", images.length), ...names.map((g) => make(g, g, images.filter((i) => i.gallery === g).length)));
+    libraryCount.textContent = `(${images.length})`;
+  }
+
+  function visibleImages() {
+    const q = searchInput.value.trim().toLowerCase();
+    let rows = images.filter((i) => (!filter || i.gallery === filter) && (!q || (i.title || "").toLowerCase().includes(q) || i.gallery.includes(q)));
+    const sort = sortSelect.value;
+    rows = [...rows].sort((a, b) =>
+      sort === "id_asc" ? a.id - b.id
+        : sort === "order" ? a.gallery.localeCompare(b.gallery) || (a.sort_order || 0) - (b.sort_order || 0) || a.id - b.id
+        : b.id - a.id);
+    return rows;
+  }
+
+  function tile(img, n) {
+    const pic = el("img", { class: "tile-img", alt: img.title || `Photo in ${img.gallery}`, loading: "lazy", decoding: "async" });
+    pic.addEventListener("load", () => pic.classList.add("is-loaded"), { once: true });
+    pic.addEventListener("error", () => pic.classList.add("is-loaded"), { once: true });
+    if (typeof img.image_url === "string" && img.image_url.startsWith(PHOTOS_API + "/img/")) pic.src = img.image_url;
+
+    const del = el("button", { type: "button", class: "icon-btn tile-delete", "aria-label": `Delete ${img.title || "this photo"} from ${img.gallery}` }, icon("bin"));
+    const li = el("li", { class: `tile${addedIds.has(img.id) ? " is-new" : ""}` },
+      pic,
+      el("div", { class: "tile-body" },
+        el("div", { class: "tile-text" },
+          el("span", { class: "tile-gallery", text: img.gallery }),
+          el("span", { class: "tile-title", text: img.title || "Untitled" })),
+        del));
+    li.style.setProperty("--n", String(Math.min(n, 24)));
+
+    let timer = null;
+    const disarm = () => {
+      clearTimeout(timer);
+      del.classList.remove("is-armed");
+      del.replaceChildren(icon("bin"));
+    };
+    del.addEventListener("click", async () => {
+      if (!del.classList.contains("is-armed")) {
+        del.classList.add("is-armed");
+        del.textContent = "Delete?";
+        timer = setTimeout(disarm, 3500);
+        return;
+      }
+      clearTimeout(timer);
+      li.classList.add("is-leaving");
+      try {
+        const { res, data } = await postJSON("/api/delete", { id: img.id });
+        if (!res.ok || !data.success) throw new Error(data.error || "Delete failed");
+        images = images.filter((i) => i.id !== img.id);
+        li.remove();
+        renderChips();
+        fillGalleryDropdown();
+        libraryEmpty.hidden = library.children.length > 0;
+        toast("Photo deleted.", "good");
+      } catch (err) {
+        li.classList.remove("is-leaving");
+        disarm();
+        if (token) toast(`Couldn't delete: ${err.message}`, "error");
+      }
+    });
+    return li;
+  }
+
+  function renderLibrary() {
+    const rows = visibleImages();
+    library.replaceChildren(...rows.map((img, n) => tile(img, n)));
+    libraryEmpty.hidden = rows.length > 0;
+  }
+
+  let searchTimer = null;
+  searchInput.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderLibrary, 150); });
+  sortSelect.addEventListener("change", renderLibrary);
+
+  /* ---------- Start ---------- */
+
+  if (token && tokenStillGood(token)) showPanel();
+  else { if (token) sessionStorage.removeItem(TOKEN_KEY); token = ""; showLogin(""); }
+})();
