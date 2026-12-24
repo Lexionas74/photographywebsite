@@ -11,9 +11,12 @@
 // Public:  GET  /api/images[?gallery=x]   list photos (same fields the site used from Supabase)
 //          GET  /api/galleries            list gallery names
 //          GET  /img/<key>                serve a photo from R2
+//          GET  /img/<key>?size=small     the small copy for grids and covers (the photo itself if none is made yet)
 // Admin:   POST /api/login   {password}  -> {success, token}
-//          POST /api/upload  (Bearer token, multipart: gallery, title, image[, sort_order])
+//          POST /api/upload  (Bearer token, multipart: gallery, title, image[, small][, sort_order])
 //          POST /api/delete  (Bearer token, json: {id})
+// Small:   GET  /api/small   (Bearer token) photos that have no small copy yet
+//          POST /api/small   (Bearer token, multipart: id, image) add a small copy; never touches the photo
 // Pages:   GET  /api/pages                    list of gallery pages (public)
 //          POST /api/pages/save    (Bearer token, json: page fields, see cleanPage)
 //          POST /api/pages/delete  (Bearer token, json: {slug})
@@ -23,9 +26,11 @@
 
 const INDEX_KEY = "_index/images.json";
 const PAGES_KEY = "_index/pages.json";
+const SMALL_PREFIX = "_small/";   // small copy of "gallery/123.webp" is "_small/gallery/123.webp"
 const MAX_PAGES = 500;
 const TOKEN_HOURS = 12;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_SMALL_BYTES = 3 * 1024 * 1024;
 const ALLOWED_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
 const GALLERY_RE = /^[a-z0-9_-]{1,64}$/;
 const MAX_LOGIN_FAILS = 10;      // wrong passwords allowed per network address...
@@ -45,6 +50,8 @@ export default {
       if (request.method === "POST" && url.pathname === "/api/login") return login(request, env, cors);
       if (request.method === "POST" && url.pathname === "/api/upload") return withAuth(request, env, cors, upload);
       if (request.method === "POST" && url.pathname === "/api/delete") return withAuth(request, env, cors, remove);
+      if (request.method === "GET" && url.pathname === "/api/small") return withAuth(request, env, cors, listMissingSmall);
+      if (request.method === "POST" && url.pathname === "/api/small") return withAuth(request, env, cors, addSmall);
       if (request.method === "GET" && url.pathname === "/api/pages") return listPages(url, env, cors);
       if (request.method === "POST" && url.pathname === "/api/pages/save") return withAuth(request, env, cors, savePage);
       if (request.method === "POST" && url.pathname === "/api/pages/delete") return withAuth(request, env, cors, deletePage);
@@ -62,13 +69,16 @@ async function serveImage(url, env, request) {
   const key = decodeURIComponent(url.pathname.slice("/img/".length));
   if (!key || key.startsWith("_index/") || key.includes("..")) return new Response("Not found", { status: 404 });
 
-  const obj = await env.PHOTOS.get(key, { onlyIf: request.headers });
+  const wantSmall = url.searchParams.get("size") === "small";
+  let obj = wantSmall ? await env.PHOTOS.get(SMALL_PREFIX + key, { onlyIf: request.headers }) : null;
+  const standIn = wantSmall && !obj;   // no small copy yet: send the photo itself for now
+  if (!obj) obj = await env.PHOTOS.get(key, { onlyIf: request.headers });
   if (!obj) return new Response("Not found", { status: 404 });
 
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
   headers.set("etag", obj.httpEtag);
-  headers.set("cache-control", "public, max-age=31536000, immutable");
+  headers.set("cache-control", standIn ? "public, max-age=300" : "public, max-age=31536000, immutable");
   headers.set("access-control-allow-origin", "*");
   headers.set("x-content-type-options", "nosniff");
   headers.set("content-security-policy", "default-src 'none'; sandbox");
@@ -154,6 +164,11 @@ async function upload(request, env, cors) {
   if (file.size > MAX_UPLOAD_BYTES) return json({ success: false, error: "Image is larger than 25 MB." }, 400, cors);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!looksLike(bytes, ext)) return json({ success: false, error: "That file isn't a real image." }, 400, cors);
+  let small = null;
+  if (form.get("small")) {
+    small = await readSmall(form.get("small"));
+    if (small.error) return json({ success: false, error: small.error }, 400, cors);
+  }
 
   const images = await readIndex(env);
   const id = Math.max(Date.now(), ...images.map((i) => i.id + 1));
@@ -164,6 +179,7 @@ async function upload(request, env, cors) {
 
   const key = `${gallery}/${id}.${ext}`;
   await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: file.type } });
+  if (small) await putSmall(env, key, small);
 
   const entry = { id, gallery, title, sort_order, key, created_at: new Date().toISOString() };
   images.push(entry);
@@ -180,8 +196,49 @@ async function remove(request, env, cors) {
   const entry = images.find((i) => i.id === id);
   if (!entry) return json({ success: false, error: "Image not found." }, 404, cors);
 
-  await env.PHOTOS.delete(entry.key);
+  await env.PHOTOS.delete([entry.key, SMALL_PREFIX + entry.key]);
   await writeIndex(env, images.filter((i) => i.id !== id));
+  return json({ success: true }, 200, cors);
+}
+
+// Small copies: made in the admin page, kept beside the photos and used in grids and covers.
+// They are found by name, so adding one never rewrites the photo list or the photo itself.
+async function readSmall(file) {
+  if (!file || typeof file === "string") return { error: "No image sent." };
+  const ext = ALLOWED_TYPES[file.type];
+  if (!ext) return { error: "Only JPEG, PNG, WebP or AVIF images." };
+  if (file.size > MAX_SMALL_BYTES) return { error: "The small copy is larger than 3 MB." };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!looksLike(bytes, ext)) return { error: "That file isn't a real image." };
+  return { bytes, type: file.type };
+}
+
+async function putSmall(env, key, small) {
+  await env.PHOTOS.put(SMALL_PREFIX + key, small.bytes, { httpMetadata: { contentType: small.type } });
+}
+
+async function listMissingSmall(request, env, cors) {
+  const have = new Set();
+  let cursor;
+  do {
+    const page = await env.PHOTOS.list({ prefix: SMALL_PREFIX, cursor });
+    page.objects.forEach((o) => have.add(o.key.slice(SMALL_PREFIX.length)));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  const images = await readIndex(env);
+  const base = `${new URL(request.url).origin}/img/`;
+  const missing = images.filter((i) => !have.has(i.key)).map((i) => ({ id: i.id, image_url: base + encodeURI(i.key) }));
+  return json({ success: true, missing }, 200, { ...cors, "cache-control": "no-store" });
+}
+
+async function addSmall(request, env, cors) {
+  let form;
+  try { form = await request.formData(); } catch { return json({ success: false, error: "Send the image as a form upload." }, 400, cors); }
+  const entry = (await readIndex(env)).find((i) => i.id === Number(form.get("id")));
+  if (!entry) return json({ success: false, error: "Image not found." }, 404, cors);
+  const small = await readSmall(form.get("image"));
+  if (small.error) return json({ success: false, error: small.error }, 400, cors);
+  await putSmall(env, entry.key, small);
   return json({ success: true }, 200, cors);
 }
 
