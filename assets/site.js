@@ -108,6 +108,11 @@
     return typeof u === "string" && u.startsWith(PHOTOS_API + "/img/") ? u : null;
   }
 
+  // Grids and covers use the small copy; the viewer opens the full photo.
+  function small(u) {
+    return u && u.startsWith(PHOTOS_API + "/img/") ? `${u}?size=small` : u;
+  }
+
   let allApiImages = null;
   async function apiImages() {
     if (!allApiImages) {
@@ -128,17 +133,12 @@
         title: "",
       }));
     }
-    let images = [];
-    try {
-      const res = await fetch(`${PHOTOS_API}/api/images?gallery=${encodeURIComponent(e.r2)}`);
-      if (res.ok) images = await res.json();
-    } catch (err) {
-      console.error("Couldn't load photos:", err);
-    }
-    return images
+    if (!e.r2) return [];
+    return (await apiImages())
+      .filter((i) => i.gallery === e.r2)
       .map((i) => ({ src: safeApiUrl(i.image_url), title: typeof i.title === "string" ? i.title : "" }))
       .filter((i) => i.src)
-      .map((i) => ({ grid: i.src, full: i.src, w: null, h: null, title: i.title }));
+      .map((i) => ({ grid: small(i.src), full: i.src, w: null, h: null, title: i.title }));
   }
 
   /* ---------- Event cards (home and portfolio) ---------- */
@@ -151,7 +151,7 @@
       el("a", { href: eventUrl(e) },
         el("span", { class: "event-cover" },
           e.cover ? el("img", {
-            src: e.cover, alt: "", width: 960, height: 640,
+            src: small(e.cover), alt: "", width: 960, height: 640,
             loading: eager ? "eager" : "lazy", decoding: "async",
           }) : null),
         el("span", { class: "event-title", text: e.title }),
@@ -242,8 +242,12 @@
   async function initGallery() {
     const main = document.querySelector("[data-event]");
     if (!main) return;
-    await events();
     const slug = main.dataset.event || new URLSearchParams(location.search).get("g") || "";
+    // Start on the photos while the page details are still loading, instead of after them.
+    const own = BUILT_IN.has(slug) ? bySlug[slug].photos : null;
+    if (own) own.slice(0, 6).forEach((p) => { new Image().src = `/photos/${slug}/${p.n}-960.webp`; });
+    else apiImages();
+    await events();
     const e = SLUG_RE.test(slug) ? bySlug[slug] : null;
     const status = main.querySelector(".gallery-status");
     if (!e) {
@@ -328,15 +332,27 @@
     const state = { photos: [], thumbs: [], i: 0, e: null, closing: false };
 
     // Shows the small grid copy at once (already loaded), then swaps in the sharp one.
+    // The photo's shape sets its size on screen, so the small copy fills the same space.
     function setPhoto(p) {
+      const t = state.thumbs[state.i];
+      if (p.w) setShape(p.w, p.h);
+      else if (t && t.naturalWidth) setShape(t.naturalWidth, t.naturalHeight);
+      img.style.removeProperty("--full-w");
       img.src = p.grid || p.full;
       if (p.full && p.full !== p.grid) {
         const hi = new Image();
         hi.decoding = "async";
-        hi.onload = () => { if (state.photos[state.i] === p) img.src = p.full; };
+        hi.onload = () => {
+          if (state.photos[state.i] !== p) return;
+          img.style.setProperty("--full-w", `${hi.naturalWidth}px`); // never stretch past its real size
+          img.src = p.full;
+        };
         hi.src = p.full;
       }
     }
+
+    function setShape(w, h) { if (w && h) img.style.setProperty("--ar", (w / h).toFixed(4)); }
+    img.addEventListener("load", () => setShape(img.naturalWidth, img.naturalHeight));
 
     function show(i, dir = 0) {
       const n = state.photos.length;

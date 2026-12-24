@@ -10,10 +10,10 @@ async function encode(canvas, quality) {
 }
 
 self.onmessage = async (ev) => {
-  const { id, file, maxSide, quality } = ev.data;
+  const { id, file, maxSide, quality, maxWidth = Infinity } = ev.data;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height), maxWidth / bitmap.width);
     const w = Math.max(1, Math.round(bitmap.width * scale));
     const h = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = new OffscreenCanvas(w, h);

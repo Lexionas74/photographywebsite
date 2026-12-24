@@ -483,6 +483,7 @@ h2 { font-size: var(--step-2); }
 .viewer-stage {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-height: 0;
   overflow: hidden;
@@ -493,8 +494,10 @@ h2 { font-size: var(--step-2); }
 .viewer-stage img {
   max-width: 100%;
   max-height: calc(100dvh - 8.5rem);
-  width: auto;
+  /* As big as fits: the stage's width or height, but not past the photo's real size. */
+  width: min(100%, calc((100dvh - 8.5rem) * var(--ar, 1.5)), var(--full-w, 100vw));
   height: auto;
+  aspect-ratio: var(--ar, 1.5);
   object-fit: contain;
   user-select: none;
 }

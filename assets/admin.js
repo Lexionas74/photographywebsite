@@ -57,6 +57,11 @@
     setTimeout(() => leave(t), kind === "error" ? 6000 : 3500);
   }
 
+  // Lists and covers use the small copy of a photo.
+  function small(u) {
+    return typeof u === "string" && u.startsWith(PHOTOS_API + "/img/") ? `${u}?size=small` : u;
+  }
+
   function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 
   /* ---------- Talking to the photo API ---------- */
@@ -119,7 +124,7 @@
   const jobs = new Map();
   try {
     if (typeof OffscreenCanvas !== "undefined") {
-      worker = new Worker("/assets/resize-worker.js");
+      worker = new Worker("/assets/resize-worker.js?v=20261224a");
       worker.onmessage = (ev) => {
         const job = jobs.get(ev.data.id);
         if (!job) return;
@@ -130,9 +135,9 @@
     }
   } catch { worker = null; }
 
-  async function resizeOnPage(file, maxSide, quality) {
+  async function resizeOnPage(file, maxSide, quality, maxWidth = Infinity) {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height), maxWidth / bitmap.width);
     const c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(bitmap.width * scale));
     c.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -142,13 +147,21 @@
     return blob;
   }
 
-  function resize(file, maxSide, quality = 0.85) {
-    if (!worker) return resizeOnPage(file, maxSide, quality);
+  function resize(file, maxSide, quality = 0.85, maxWidth = Infinity) {
+    if (!worker) return resizeOnPage(file, maxSide, quality, maxWidth);
     return new Promise((resolve, reject) => {
       const id = ++jobId;
       jobs.set(id, { resolve, reject });
-      worker.postMessage({ id, file, maxSide, quality });
-    }).catch(() => resizeOnPage(file, maxSide, quality));
+      worker.postMessage({ id, file, maxSide, quality, maxWidth });
+    }).catch(() => resizeOnPage(file, maxSide, quality, maxWidth));
+  }
+
+  // The copy that galleries and covers show: 960 px wide, like the photos built into the site.
+  const FULL_SIDE = 2560;
+  const SMALL_WIDTH = 960;
+  function makeSmall(file) { return resize(file, FULL_SIDE, 0.8, SMALL_WIDTH); }
+  function asFile(blob, name) {
+    return new File([blob], `${name}.${blob.type === "image/webp" ? "webp" : "jpg"}`, { type: blob.type });
   }
 
   /* ---------- Login ---------- */
@@ -178,6 +191,7 @@
     $("adminNav").hidden = false;
     route();
     pagesLoaded = loadLibrary().then(loadPages);
+    pagesLoaded.then(fillSmallCopies);
   }
 
   function loginFailed(message) {
@@ -352,12 +366,13 @@
       if (!token) break;
       try {
         setState(item, "resizing", "Preparing", 0.05);
-        const blob = await resize(item.file, 2560, 0.85);
-        const ext = blob.type === "image/webp" ? "webp" : "jpg";
+        const blob = await resize(item.file, FULL_SIDE, 0.85);
+        const smallBlob = await makeSmall(blob).catch(() => null); // if this fails, it's made at the next login
         const form = new FormData();
         form.append("gallery", gallery);
         form.append("title", item.title.value.trim());
-        form.append("image", new File([blob], item.file.name.replace(/\.[^.]+$/, "") + "." + ext, { type: blob.type }));
+        form.append("image", asFile(blob, item.file.name.replace(/\.[^.]+$/, "")));
+        if (smallBlob) form.append("small", asFile(smallBlob, "small"));
         setState(item, "uploading", "Uploading", 0.1);
         const { ok, data } = await uploadForm(form, (p) => setState(item, "uploading", `${Math.round(p * 100)}%`, 0.1 + p * 0.85));
         if (!ok || !data.success) throw new Error(data.error || "Upload failed");
@@ -398,6 +413,44 @@
       refreshQueueUi();
     }, 2500);
   });
+
+  /* ---------- Small copies for photos uploaded before they existed ---------- */
+
+  let filling = false;
+  async function fillSmallCopies() {
+    if (filling || !token) return;
+    filling = true;
+    const note = $("smallNote");
+    let made = 0;
+    let failed = 0;
+    let inARow = 0;
+    let missing = [];
+    try {
+      const res = await fetch(`${PHOTOS_API}/api/small`, { headers: authHeaders(), cache: "no-store" });
+      missing = res.ok ? (await res.json()).missing || [] : []; // an older photo server doesn't have this yet
+      for (const [n, m] of missing.entries()) {
+        if (!token || inARow >= 3) break; // logged out, or nothing is getting through
+        note.hidden = false;
+        note.textContent = `Making small copies so your galleries load faster: ${n + 1} of ${missing.length}. Keep this page open.`;
+        try {
+          const photo = await fetch(m.image_url);
+          if (!photo.ok) throw new Error(`HTTP ${photo.status}`);
+          const form = new FormData();
+          form.append("id", String(m.id));
+          form.append("image", asFile(await makeSmall(await photo.blob()), "small"));
+          const up = await fetch(`${PHOTOS_API}/api/small`, { method: "POST", headers: authHeaders(), body: form });
+          if (up.status === 404) continue; // the photo was deleted in the meantime
+          if (!up.ok) throw new Error(`HTTP ${up.status}`);
+          made++;
+          inARow = 0;
+        } catch { failed++; inARow++; }
+      }
+    } catch { /* photo server not reachable: tries again at the next login */ }
+    note.hidden = true;
+    filling = false;
+    if (made) toast(`Small copies made for ${plural(made, "photo")}. Your galleries load faster now.`, "good");
+    if (failed) toast(`Some small copies couldn't be made. Reload this page to try those again.`, "error");
+  }
 
   /* ---------- Library ---------- */
 
@@ -458,7 +511,7 @@
     const pic = el("img", { class: "tile-img", alt: img.title || `Photo in ${img.gallery}`, loading: "lazy", decoding: "async" });
     pic.addEventListener("load", () => pic.classList.add("is-loaded"), { once: true });
     pic.addEventListener("error", () => pic.classList.add("is-loaded"), { once: true });
-    if (typeof img.image_url === "string" && img.image_url.startsWith(PHOTOS_API + "/img/")) pic.src = img.image_url;
+    if (typeof img.image_url === "string" && img.image_url.startsWith(PHOTOS_API + "/img/")) pic.src = small(img.image_url);
 
     const del = el("button", { type: "button", class: "icon-btn tile-delete", "aria-label": `Delete ${img.title || "this photo"} from ${img.gallery}` }, icon("bin"));
     const li = el("li", { class: `tile${addedIds.has(img.id) ? " is-new" : ""}` },
@@ -616,7 +669,7 @@
     if (p.coverUrl) {
       const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
       img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
-      img.src = p.coverUrl;
+      img.src = small(p.coverUrl);
       thumb.append(img);
     }
     const tags = el("span", { class: "page-tags" },
@@ -715,7 +768,7 @@
     if (p.coverUrl) {
       const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
       img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
-      img.src = p.coverUrl;
+      img.src = small(p.coverUrl);
       thumb.append(img);
     }
     const grip = el("button", { type: "button", class: "grip", "aria-label": `Drag to move ${p.title}` }, arrow("grip"));
@@ -940,7 +993,7 @@
     coverGrid.replaceChildren(...list.map((c, n) => {
       const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
       img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
-      if (c.src.startsWith(PHOTOS_API + "/img/") || c.src.startsWith("/photos/")) img.src = c.src;
+      if (c.src.startsWith(PHOTOS_API + "/img/") || c.src.startsWith("/photos/")) img.src = small(c.src);
       const b = el("button", { type: "button", class: "cover-option", "aria-pressed": String(c.value === cover), "aria-label": `Use photo ${n + 1} as the cover` }, img);
       b.addEventListener("click", () => {
         cover = c.value;
@@ -1148,7 +1201,7 @@
   function setArt(img, src) {
     if (!src || !(src.startsWith(PHOTOS_API + "/img/") || src.startsWith("/photos/"))) return;
     img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
-    img.src = src;
+    img.src = small(src);
   }
 
   // Fills the start screen with your latest photo, your newest page and a count of each.
